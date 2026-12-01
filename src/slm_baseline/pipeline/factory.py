@@ -18,6 +18,7 @@ from ..config.experiment import (
     canonical_config_hash,
     experiment_output_dir,
     load_merged_experiment_dict,
+    merged_dict_for_config_hash,
 )
 from .context import ExperimentContext
 
@@ -81,7 +82,7 @@ def build_context(
         cfg=cfg,
         exp_dir=exp_dir,
         paths=experiment_paths(cfg),
-        config_hash=canonical_config_hash(merged),
+        config_hash=canonical_config_hash(merged_dict_for_config_hash(merged)),
         force=force,
         rerun=rerun,
         dry_run_slm=dry_run_slm,

@@ -243,6 +243,23 @@ class ExperimentMeta:
 
 
 @dataclass
+class MlflowTrackingConfig:
+    tracking_uri: str = ""
+    experiment_name: str = ""
+
+
+@dataclass
+class TrackingConfig:
+    """Tracking opzionale (MLflow Databricks nonprod). Non entra nel config_hash."""
+
+    enabled: bool = False
+    environment: str = "nonprod"
+    log_artifacts: bool = True
+    tags: dict[str, Any] = field(default_factory=dict)
+    mlflow: MlflowTrackingConfig = field(default_factory=MlflowTrackingConfig)
+
+
+@dataclass
 class ExperimentConfig:
     experiment_id: str
     paths: PathsConfig
@@ -255,6 +272,9 @@ class ExperimentConfig:
     scope: ScopeConfig = field(default_factory=ScopeConfig)
     training: TrainingConfig = field(default_factory=TrainingConfig)
     meta: ExperimentMeta = field(default_factory=ExperimentMeta)
+    project_key: str = ""
+    task: str = "classification"
+    tracking: TrackingConfig = field(default_factory=TrackingConfig)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ExperimentConfig:
@@ -275,8 +295,12 @@ class ExperimentConfig:
             meta_raw.setdefault("description", d.get("description"))
         if d.get("sagemaker_instance_type") is not None:
             meta_raw.setdefault("sagemaker_instance_type", d.get("sagemaker_instance_type"))
+        tracking_raw = dict(d.get("tracking") or {})
+        mlflow_raw = dict(tracking_raw.get("mlflow") or {})
         return cls(
             experiment_id=d["experiment_id"],
+            project_key=str(d.get("project_key") or ""),
+            task=str(d.get("task") or "classification"),
             paths=PathsConfig(**d.get("paths", {})),
             dataset=DatasetConfig(**d.get("dataset", {})),
             split=SplitConfig(**split_raw),
@@ -300,7 +324,24 @@ class ExperimentConfig:
                 description=str(meta_raw.get("description", "")),
                 sagemaker_instance_type=str(meta_raw.get("sagemaker_instance_type", "")),
             ),
+            tracking=TrackingConfig(
+                enabled=bool(tracking_raw.get("enabled", False)),
+                environment=str(tracking_raw.get("environment", "nonprod")),
+                log_artifacts=bool(tracking_raw.get("log_artifacts", True)),
+                tags=dict(tracking_raw.get("tags") or {}),
+                mlflow=MlflowTrackingConfig(
+                    tracking_uri=str(mlflow_raw.get("tracking_uri") or ""),
+                    experiment_name=str(mlflow_raw.get("experiment_name") or ""),
+                ),
+            ),
         )
+
+
+def merged_dict_for_config_hash(merged: dict[str, Any]) -> dict[str, Any]:
+    """Esclude ``tracking`` dal hash (attivazione MLflow non invalida prepare)."""
+    out = dict(merged)
+    out.pop("tracking", None)
+    return out
 
 
 def load_merged_experiment_dict(path: Path) -> dict[str, Any]:
@@ -375,6 +416,9 @@ def build_manifest(
     comparable = parent_splits_hash or splits_hash_value
     return {
         "experiment_id": cfg.experiment_id,
+        "project_key": cfg.project_key or None,
+        "task": cfg.task,
+        "tracking_environment": cfg.tracking.environment if cfg.tracking.enabled else None,
         "description": cfg.meta.description,
         "sagemaker_instance_type": cfg.meta.sagemaker_instance_type,
         "config_hash": config_hash,

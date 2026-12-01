@@ -7,6 +7,7 @@ import pandas as pd
 from ...artifacts.io import load_json
 from ...artifacts.model_card import model_card_json_path, write_classic_model_card_from_run
 from ...artifacts.reporting import load_runs, save_run
+from ...tracking.mlflow_bridge import MlflowExperimentTracker
 from ...data.core import apply_kfold_assignments, attach_splits, load_segments_cured
 from ...evaluation.classic.registry import ClassicMethodRegistry
 from ...pipeline.context import ExperimentContext
@@ -199,6 +200,13 @@ class ClassicEvaluatePipeline:
                     metrics=metrics,
                     manifest=manifest,
                     description=ctx.cfg.meta.description,
+                )
+                MlflowExperimentTracker(ctx.cfg, logger=ctx.logger).log_classic_slug(
+                    exp_dir=ctx.exp_dir,
+                    slug=slug,
+                    method=method,
+                    run_info=run_info,
+                    metrics=metrics,
                 )
                 ctx.logger.info(
                     "classic: done %s acc=%.4f macro_f1=%.4f n=%s model_card=%s",

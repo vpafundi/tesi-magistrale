@@ -43,6 +43,12 @@ def _orchestrator(args: argparse.Namespace) -> BaselineExperimentOrchestrator:
     return BaselineExperimentOrchestrator(logger=logger)
 
 
+def cmd_tracking_smoke(ns: argparse.Namespace) -> None:
+    """Verify MLflow/Databricks connectivity using experiment tracking config."""
+    run_id = _orchestrator(ns).tracking_smoke(Path(ns.config), run_name=ns.run_name)
+    print(f"mlflow run_id={run_id}")
+
+
 def cmd_prepare(ns: argparse.Namespace) -> None:
     """Create the experiment directory, splits, and manifests from a config file."""
     _orchestrator(ns).prepare(Path(ns.config), force=ns.force)
@@ -102,6 +108,14 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     sub = p.add_subparsers(dest="command", required=True)
+
+    p_tsm = sub.add_parser(
+        "tracking-smoke",
+        help="Test connessione MLflow (Databricks) con tracking dal YAML",
+    )
+    p_tsm.add_argument("--config", required=True, help="YAML con blocco tracking abilitato")
+    p_tsm.add_argument("--run-name", default="cli-tracking-smoke")
+    p_tsm.set_defaults(func=cmd_tracking_smoke)
 
     p_prep = sub.add_parser("prepare", help="Crea cartella esperimento, split, manifest, run_config")
     p_prep.add_argument("--config", required=True)

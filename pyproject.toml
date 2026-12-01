@@ -38,6 +38,9 @@ train = [
 dev = [
     "pytest>=8.0",
 ]
+tracking = [
+    "mlflow>=2.14",
+]
 # SageMaker Studio (CUDA + vLLM); su Mac locale non installare questo gruppo.
 sagemaker = [
     "vllm>=0.10.2",

@@ -19,6 +19,7 @@ from .stages.classic import ClassicEvaluatePipeline
 from .stages.compare_sync import ComparePipeline, SyncPipeline
 from .stages.prepare import PreparePipeline, print_prepare_summary
 from .stages.train import run_train_stage
+from ..tracking.mlflow_bridge import MlflowExperimentTracker
 
 
 class BaselineExperimentOrchestrator:
@@ -55,6 +56,17 @@ class BaselineExperimentOrchestrator:
         ctx = build_context(config_path, force=force, logger=self.logger)
         stats = self._prepare.run(ctx)
         print_prepare_summary(ctx)
+        if ctx.manifest:
+            MlflowExperimentTracker(ctx.cfg, logger=self.logger).log_prepare(
+                exp_dir=ctx.exp_dir,
+                manifest=ctx.manifest,
+                prepare_stats={
+                    "n_segments": stats.n_segments,
+                    "n_splits_rows": stats.n_splits_rows,
+                    "n_empty_text_dropped": stats.n_empty_text_dropped,
+                    "max_seq_len": stats.max_seq_len,
+                },
+            )
         self.logger.info("prepare: done experiment_id=%s", ctx.cfg.experiment_id)
         return stats
 
@@ -136,6 +148,14 @@ class BaselineExperimentOrchestrator:
         out = write_family_merge(root, slug=slug, family_prefix=family_prefix)
         self.logger.info("compare_family: wrote %s", out)
         return out
+
+    def tracking_smoke(self, config_path: Path, *, run_name: str = "cli-tracking-smoke") -> str:
+        """Log a minimal MLflow run using tracking settings from the experiment YAML."""
+        self.logger.info("tracking_smoke: start config=%s", config_path)
+        ctx = build_context(config_path, logger=self.logger)
+        run_id = MlflowExperimentTracker(ctx.cfg, logger=self.logger).smoke_test(run_name=run_name)
+        self.logger.info("tracking_smoke: run_id=%s", run_id)
+        return run_id
 
     def compare(self, output_root: Path | None = None) -> Path:
         """Aggregate metrics from all experiments into ``comparison/summary.csv``.

@@ -1,0 +1,34 @@
+# Template tracking MLflow (Databricks nonprod). Copia i path AXA e abilita tracking.
+# Non cambia config_hash se lasci tracking.enabled: false sulle run produttive.
+experiment_id: mlflow_tracking_template
+extends: ../base.yaml
+
+project_key: axa-doc-ai
+task: classification
+
+meta:
+  description: Template per smoke test e prepare con log MLflow.
+
+tracking:
+  enabled: true
+  environment: nonprod
+  log_artifacts: true
+  tags:
+    source: sagemaker-studio
+  mlflow:
+    tracking_uri: ${MLFLOW_TRACKING_URI}   # oppure "databricks" con DATABRICKS_HOST/TOKEN
+    experiment_name: ${MLFLOW_EXPERIMENT_NAME}   # es. /Users/you/mlflow-smoke
+
+dataset:
+  path: sample/df_sample_150.parquet
+
+split:
+  test_frac: 0.2
+  val_frac: 0.1
+
+runs:
+  classic: []
+  slm: []
+
+training:
+  enabled: false
