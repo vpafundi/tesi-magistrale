@@ -1,27 +1,27 @@
 # Titolo (bozza)
 
 **Titolo provvisorio (IT):**  
-Classificazione gerarchica di segmenti di documenti assicurativi con Small Language Models: baseline, fine-tuning e confronto con metodi classici
+Quando il modello più semplice basta: distillazione di un classificatore documentale assicurativo da LLM a TF-IDF
 
 **Sottotitolo (opzionale):**  
-Distillazione da etichette silver e valutazione su OCR anonimizzato a livello di segmento
+Pipeline dati, framework sperimentale riproducibile e confronto con Small Language Models fine-tunati
 
 **Titolo provvisorio (EN):**  
-Hierarchical classification of insurance document segments with small language models: baselines, fine-tuning, and comparison with classical methods
+When the simplest model is enough: distilling an LLM-based insurance document classifier into TF-IDF
 
 ---
 
 ## Abstract (bozza — IT)
 
-*(Da completare quando baseline SLM e fine-tuning avranno numeri definitivi.)*
+*(Da completare con i numeri definitivi di tutte e quattro le macro.)*
 
-Nei flussi assicurativi automatizzati, la classificazione dei documenti avviene spesso in due livelli: una macrocategoria nota o stimata in precedenza, e una microcategoria che specializza il tipo di segmento. Il lavoro presentato valuta se modelli linguistici compatti (1,7B–4B parametri), addestrati con fine-tuning supervisionato, possono avvicinarsi o superare modelli usati senza addestramento e baseline classiche (TF-IDF con regressione logistica), mantenendo lo stesso protocollo di valutazione.
+Nei flussi assicurativi automatizzati la classificazione dei documenti è affidata in produzione a una catena basata su modelli linguistici di grandi dimensioni: efficace, ma costosa in termini di inferenza, latenza e dipendenza da servizi esterni. Il lavoro indaga se sia possibile **distillare** questo classificatore in un modello più leggero, addestrato sulle sue stesse decisioni, mantenendo un livello di qualità compatibile con quello oggi accettato in produzione.
 
-Il task considerato è la predizione della microcategoria **condizionata** alla macrocategoria, su testo OCR anonimizzato (`ocr_surrogates`) a livello di segmento. Le etichette derivano da una catena di produzione basata su modelli più grandi (etichette *silver*). Su un corpus di circa settantamila segmenti, un’analisi esplorativa e probe lineari indicano che il problema è fattibile ma non banale: alcune macro (es. denuncia) sono quasi separabili con metodi lessicali, altre (es. documentazione medica e spesa medica) presentano confusioni tra classi rare o semanticamente vicine.
+Il task è la predizione della microcategoria di un segmento OCR condizionata alla macrocategoria (4 macro, 19 micro). Le etichette di riferimento sono quelle prodotte dal sistema di produzione (*silver labels*): in assenza di un golden set annotato manualmente, le prestazioni misurano l'**accordo con il teacher**, cioè la capacità dello student di riprodurre il comportamento attualmente accettato.
 
-Metodologia: split stratificato raggruppato per documento, prompt unico versionato, metrica principale macro-F1 con intervalli di confidenza. Si descrivono baseline zero-shot e supervised, fine-tuning (LoRA) su modelli open-weights, e limiti legati ad anonimizzazione, sbilanciamento e qualità OCR.
+Il contributo è sia ingegneristico sia sperimentale. Sono state sviluppate una pipeline di estrazione, pulizia e anonimizzazione dei dati, una pipeline di analisi esplorativa e un framework di experiment tracking che garantisce confronti allineati (stesso split raggruppato per documento, prompt versionati, metriche con intervalli di confidenza). Il percorso sperimentale parte da baseline semplici (random, majority, SLM zero-shot, TF-IDF + regressione logistica), prosegue con il fine-tuning LoRA di uno Small Language Model (Qwen3) e si conclude con un'ottimizzazione sistematica della baseline TF-IDF. Il risultato principale è che, sulle macro analizzate, il modello lessicale ottimizzato supera lo SLM fine-tunato a costi di addestramento e inferenza nettamente inferiori, con prestazioni elevate su documentazione medica e documenti di spesa.
 
-**Parole chiave:** small language models, fine-tuning, LoRA, classificazione testuale, documenti assicurativi, OCR, distillation, macro-F1.
+**Parole chiave:** knowledge distillation, classificazione testuale, TF-IDF, small language models, LoRA, documenti assicurativi, OCR, silver labels, MLOps.
 
 ---
 

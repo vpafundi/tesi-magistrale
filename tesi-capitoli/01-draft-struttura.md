@@ -2,46 +2,51 @@
 
 ## Obiettivo della tesi (1 paragrafo)
 
-Quantificare quanto il **fine-tuning** di Small Language Models migliora la classificazione micro (data la macro) su segmenti OCR di pratiche assicurative, rispetto a (1) gli stessi modelli **zero-shot** con prompt allineato alla produzione e (2) baseline **TF-IDF + regressione logistica** (e, se tempo lo permette, encoder fine-tunato). Il confronto deve essere **rigoroso**: stesso split, stesso prompt versionato, stessa metrica (macro-F1).
+Valutare se il classificatore di produzione basato su LLM (teacher) può essere distillato in un modello leggero (student) che ne riproduca le decisioni con qualità accettabile, e quale tipo di student convenga: uno Small Language Model fine-tunato (LoRA su Qwen3) oppure un modello classico (TF-IDF + regressione logistica) ottimizzato. Il confronto è condotto con un protocollo rigoroso: stesso split raggruppato per documento, stessa metrica (macro-F1 con bootstrap), configurazioni tracciate.
 
-## Domande di ricerca (bozza)
+## Inquadramento: perché si parla di distillazione
 
-1. Con etichette silver e testo surrogato, il segnale testuale basta a distinguere le micro all’interno di ogni macro?
-2. Quale guadagno porta il fine-tuning LoRA rispetto allo zero-shot, per modello e per macro?
-3. Quando una baseline classica è già vicina al plateau, l’SLM fine-tunato giustifica costo e complessità operativa?
-4. Quali limiti impongono anonimizzazione, sbilanciamento, segmenti lunghi/vuoti e possibile rumore nelle etichette?
+- Distillazione intesa in senso ampio (*model compression*, Bucilă et al. 2006; Hinton et al. 2015): uno student addestrato a imitare un teacher su dati etichettati dal teacher. L'architettura dello student non è vincolata.
+- Variante **black-box a etichette dure**: del teacher si conoscono solo le decisioni finali (niente probabilità o soft target), che sono le etichette silver del dataset.
+- Da dichiarare: le etichette non sono state generate appositamente per la distillazione ma sono output storici di produzione; non c'è golden set, quindi tutte le metriche misurano l'accordo con il teacher, non l'accuratezza rispetto alla verità.
 
-## Filo narrativo consigliato
+## Domande di ricerca
 
-Contesto assicurativo → task gerarchico e dati → EDA (fattibilità + rischi) → protocollo sperimentale → baseline → fine-tuning → risultati per macro → discussione limiti → conclusioni.
+1. Uno student leggero può riprodurre le decisioni del classificatore LLM di produzione con qualità sufficiente per l'uso operativo?
+2. Il fine-tuning di uno SLM porta vantaggi rispetto a una baseline lessicale ben ottimizzata, a parità di split e metrica?
+3. Per quali macrocategorie la distillazione verso un modello classico è affidabile, e dove no?
+4. Qual è il trade-off tra qualità, costo di addestramento/inferenza e complessità operativa?
+
+## Filo narrativo
+
+Costo del teacher in produzione → dati e pipeline di preparazione → EDA (segnale lessicale forte) → framework sperimentale → percorso a imbuto (baseline → SLM fine-tunato → TF-IDF ottimizzato) → risultati per macro → discussione (perché vince il modello semplice, limiti delle silver labels) → raccomandazione operativa.
 
 ## Indice capitoli (target)
 
-Vedi file in `capitoli/`; numerazione allineata a consegne tipiche magistrali (adattare al template di ateneo).
+| Cap. | Titolo | Contenuto | Stato |
+|------|--------|-----------|-------|
+| 1 | Introduzione | Contesto, costo del teacher, obiettivo, domande di ricerca, contributi | Da riscrivere |
+| 2 | Background e stato dell'arte | Document classification, TF-IDF e modelli lineari, SLM, LoRA, knowledge distillation, silver labels | Da riscrivere |
+| 3 | Dati e pipeline di preparazione | Estrazione, pulizia, anonimizzazione, tassonomia 4×19, corpus curated | Bozza outline |
+| 4 | Analisi esplorativa | Distribuzioni, sbilanciamento, lunghezze, segnali lessicali, probe di separabilità | Parziale |
+| 5 | Framework sperimentale | Experiment tracking, config/manifest/hash, split, prompt versionati, metriche, infrastruttura | Bozza outline |
+| 6 | Esperimenti e risultati | Baseline → SLM fine-tunato (Qwen3-1.7B LoRA) → TF-IDF ottimizzato (Optuna), risultati per macro | Doc-med e doc-spesa pronti, denuncia e spesa medica in corso |
+| 7 | Discussione | Perché vince TF-IDF, analisi errori, costi, limiti, minacce alla validità | Da fare |
+| 8 | Conclusioni e sviluppi futuri | Raccomandazione operativa, sistema ibrido, encoder fine-tunati, golden set | Da fare |
+| A | Appendici | Tassonomia, prompt, iperparametri e spazi di ricerca, dettagli pipeline | Da fare |
 
-| Cap. | Titolo breve | Stato |
-|------|----------------|-------|
-| 1 | Introduzione | Bozza outline |
-| 2 | Contesto e related work | Bozza outline |
-| 3 | Dati, task e perimetro | Bozza outline + numeri EDA |
-| 4 | Metodologia sperimentale | Bozza outline |
-| 5 | Analisi esplorativa e fattibilità | Parzialmente da EDA/O4 |
-| 6 | Baseline e modelli senza fine-tuning | Da notebook 01 |
-| 7 | Fine-tuning e risultati | Da fare |
-| 8 | Discussione, limiti, lavori futuri | Bozza outline |
-| 9 | Conclusioni | Da fare |
-| A | Appendici (prompt, tassonomia, iperparametri) | Da fare |
+## Regole di confrontabilità
 
-## Cosa non va (ancora) in tesi
-
-- Dettagli implementativi di repository interni non pubblici (solo descrizione high-level).
-- Numeri presi solo dal campione 150 righe o da probe EDA campionati **senza** dire che la valutazione ufficiale è su split completo.
-- Confronti SLM vs TF-IDF su campioni diversi (es. O4 full TF-IDF vs bge subsample): in tesi citare solo protocolli allineati.
+- Ogni confronto in tesi usa run con lo stesso `comparable_group` nel `manifest.json`.
+- Famiglia di riferimento: `holdout_curated_v1` (corpus curated post-EDA). Le run `holdout_s42` sono su un altro dataset (`df_sample_all.parquet`): si citano solo come storia esplorativa, non nei confronti numerici.
+- TF-IDF tuned usa CV su train+val e refit su train+val; lo SLM usa train con val per la selezione. Il test è comune e mai toccato: va scritto esplicitamente.
 
 ## TODO trasversali
 
-- [ ] Allineare indice al template Word/PDF dell’università
-- [ ] Inserire numeri definitivi post-`01_baseline` e post-fine-tuning
-- [ ] Figura: schema catena macro → micro e posizione SLM
-- [ ] Tabella: tassonomia 4×19 micro
-- [ ] Bibliografia (SLM, LoRA, document classification, distillation)
+- [ ] Riallineare i file in `capitoli/` alla nuova struttura (8 capitoli)
+- [ ] Training su `denuncia` e `documento_di_spesa_medica` nella famiglia curated
+- [ ] Verificare che la run TF-IDF di `documento_di_spesa` sia sullo split `holdout_curated_v1`
+- [ ] Tabella costi: tempo di training, latenza e costo di inferenza per teacher, SLM e TF-IDF
+- [ ] Figura: schema teacher → silver labels → student
+- [ ] Bibliografia (distillation, model compression, SLM, LoRA, document classification)
+- [ ] Allineare al template di ateneo
