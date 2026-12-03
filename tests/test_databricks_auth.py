@@ -19,7 +19,7 @@ def test_wif_configured_requires_all_vars(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("DATABRICKS_HOST", "https://example.cloud.databricks.com")
     monkeypatch.setenv("DATABRICKS_ACCOUNT_ID", "acct")
     monkeypatch.setenv("DATABRICKS_CLIENT_ID", "sp")
-    monkeypatch.setenv("DATABRICKS_TOKEN_AUDIENCE", "aud")
+    monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_AUDIENCE", "aud")
     assert wif_configured() is True
 
 
@@ -27,7 +27,7 @@ def test_fetch_databricks_token_wif_mocked(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("DATABRICKS_HOST", "https://example.cloud.databricks.com")
     monkeypatch.setenv("DATABRICKS_ACCOUNT_ID", "acct")
     monkeypatch.setenv("DATABRICKS_CLIENT_ID", "sp")
-    monkeypatch.setenv("DATABRICKS_TOKEN_AUDIENCE", "aud")
+    monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_AUDIENCE", "aud")
     monkeypatch.setenv("DATABRICKS_TOKEN", "stale-pat-should-not-break-wif")
 
     class FakeConfig:
@@ -38,9 +38,11 @@ def test_fetch_databricks_token_wif_mocked(monkeypatch: pytest.MonkeyPatch) -> N
             return {"Authorization": "Bearer fake-token-xyz"}
 
     monkeypatch.setattr("slm_baseline.tracking.databricks_auth.Config", FakeConfig)
+    from databricks.sdk import oidc as db_oidc
+
     monkeypatch.setattr(
-        "slm_baseline.tracking.databricks_auth.boto3.Session",
-        lambda: type("S", (), {"client": lambda self, _: None})(),
+        "slm_baseline.tracking.databricks_auth.AwsStsTokenSource.id_token",
+        lambda self: db_oidc.IdToken(jwt="stub-jwt"),
     )
 
     token = fetch_databricks_token_wif()

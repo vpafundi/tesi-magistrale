@@ -26,8 +26,15 @@ Il tracker può ottenere un token **senza PAT** se sono impostate:
 | `DATABRICKS_HOST` | URL workspace |
 | `DATABRICKS_ACCOUNT_ID` | Account Databricks |
 | `DATABRICKS_CLIENT_ID` | Service principal (OIDC) |
-| `DATABRICKS_TOKEN_AUDIENCE` | Audience per `sts:GetWebIdentityToken` |
+| `AWS_WEB_IDENTITY_TOKEN_AUDIENCE` | Audience per `sts:GetWebIdentityToken` (consigliato, es. `axa-it-dl-nonprod`) |
+| `DATABRICKS_TOKEN_AUDIENCE` | Alternativa legacy = stessa audience STS; se usi `AWS_WEB_IDENTITY_TOKEN_AUDIENCE`, **non** impostarla (evita conflitti con OAuth SDK) |
 | `DATABRICKS_WIF_STS_DURATION` | Opzionale (default `3000`, max 3600) |
+
+Diagnostica STS senza MLflow:
+
+```bash
+uv run python -m slm_baseline.cli databricks-wif-check
+```
 
 Usa il ruolo AWS della sessione Studio (`boto3` default). All’avvio di ogni log MLflow (prepare/classic) viene richiesto un token WIF. Se MLflow risponde con **errore di autenticazione** (es. token scaduto dopo ~1h), il bridge **rigenera il token WIF e ritenta una volta** la stessa operazione.
 

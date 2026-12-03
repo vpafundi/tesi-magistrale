@@ -56,9 +56,22 @@ def cmd_databricks_token(_ns: argparse.Namespace) -> None:
     if not wif_configured():
         raise SystemExit(
             "WIF non configurato: imposta DATABRICKS_HOST, DATABRICKS_ACCOUNT_ID, "
-            "DATABRICKS_CLIENT_ID, DATABRICKS_TOKEN_AUDIENCE"
+            "DATABRICKS_CLIENT_ID, AWS_WEB_IDENTITY_TOKEN_AUDIENCE"
         )
     print(fetch_databricks_token_wif())
+
+
+def cmd_databricks_wif_check(_ns: argparse.Namespace) -> None:
+    """Verify STS GetWebIdentityToken (no Databricks / MLflow call)."""
+    from .tracking.databricks_auth import verify_sts_web_identity_token, wif_configured
+
+    if not wif_configured():
+        raise SystemExit(
+            "WIF non configurato: imposta DATABRICKS_HOST, DATABRICKS_ACCOUNT_ID, "
+            "DATABRICKS_CLIENT_ID, AWS_WEB_IDENTITY_TOKEN_AUDIENCE"
+        )
+    verify_sts_web_identity_token()
+    print("ok: sts GetWebIdentityToken")
 
 
 def cmd_prepare(ns: argparse.Namespace) -> None:
@@ -134,6 +147,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Stampa token Databricks short-lived (WIF) su stdout — sensibile, non loggare",
     )
     p_dbt.set_defaults(func=cmd_databricks_token)
+
+    p_wif = sub.add_parser(
+        "databricks-wif-check",
+        help="Verifica solo STS GetWebIdentityToken (diagnostica WIF)",
+    )
+    p_wif.set_defaults(func=cmd_databricks_wif_check)
 
     p_prep = sub.add_parser("prepare", help="Crea cartella esperimento, split, manifest, run_config")
     p_prep.add_argument("--config", required=True)

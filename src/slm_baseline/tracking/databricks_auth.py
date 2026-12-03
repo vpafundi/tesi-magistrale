@@ -16,12 +16,20 @@ from databricks.sdk.credentials_provider import credentials_strategy, oidc_crede
 _ENV_HOST = "DATABRICKS_HOST"
 _ENV_ACCOUNT_ID = "DATABRICKS_ACCOUNT_ID"
 _ENV_CLIENT_ID = "DATABRICKS_CLIENT_ID"
-_ENV_AUDIENCE = "DATABRICKS_TOKEN_AUDIENCE"
+# STS audience (AWS); prefer dedicated var — DATABRICKS_TOKEN_AUDIENCE is also read by SDK for OAuth exchange.
+_ENV_STS_AUDIENCE = "AWS_WEB_IDENTITY_TOKEN_AUDIENCE"
+_ENV_DATABRICKS_TOKEN_AUDIENCE = "DATABRICKS_TOKEN_AUDIENCE"
 _ENV_STS_DURATION = "DATABRICKS_WIF_STS_DURATION"
 _DEFAULT_STS_DURATION = 3000
 
 # SDK rejects mixing PAT env with OIDC/WIF (oauth + pat).
 _PAT_ENV_KEYS = ("DATABRICKS_TOKEN",)
+
+
+def _sts_audience() -> str:
+    return (
+        (os.environ.get(_ENV_STS_AUDIENCE) or os.environ.get(_ENV_DATABRICKS_TOKEN_AUDIENCE) or "").strip()
+    )
 
 
 @contextmanager
@@ -62,7 +70,7 @@ def wif_configured() -> bool:
             _env_host(),
             (os.environ.get(_ENV_ACCOUNT_ID) or "").strip(),
             (os.environ.get(_ENV_CLIENT_ID) or "").strip(),
-            (os.environ.get(_ENV_AUDIENCE) or "").strip(),
+            _sts_audience(),
         )
     )
 
@@ -78,6 +86,22 @@ def _sts_duration_seconds() -> int:
     return max(900, min(val, 3600))
 
 
+def verify_sts_web_identity_token() -> None:
+    """Raise with a clear message if ``sts:GetWebIdentityToken`` fails (IAM / audience)."""
+    audience = _sts_audience()
+    duration = _sts_duration_seconds()
+    aws_session = boto3.Session()
+    token_source = AwsStsTokenSource(audience, aws_session, duration_seconds=duration)
+    try:
+        token_source.id_token()
+    except Exception as e:
+        raise RuntimeError(
+            "AWS STS GetWebIdentityToken fallito. Sul ruolo Studio servono permessi "
+            "sts:GetWebIdentityToken; verifica audience "
+            f"({_ENV_STS_AUDIENCE} o {_ENV_DATABRICKS_TOKEN_AUDIENCE}). Dettaglio: {e}"
+        ) from e
+
+
 def fetch_databricks_token_wif() -> str:
     """Return a Databricks OAuth access token (no ``Bearer `` prefix).
 
@@ -87,24 +111,48 @@ def fetch_databricks_token_wif() -> str:
     if not wif_configured():
         raise RuntimeError(
             f"WIF non configurato: servono {_ENV_HOST}, "
-            f"{_ENV_ACCOUNT_ID}, {_ENV_CLIENT_ID}, {_ENV_AUDIENCE}"
+            f"{_ENV_ACCOUNT_ID}, {_ENV_CLIENT_ID}, "
+            f"{_ENV_STS_AUDIENCE} (o {_ENV_DATABRICKS_TOKEN_AUDIENCE})"
         )
     host = _env_host()
     account_id = os.environ[_ENV_ACCOUNT_ID].strip()
     client_id = os.environ[_ENV_CLIENT_ID].strip()
-    audience = os.environ[_ENV_AUDIENCE].strip()
+    audience = _sts_audience()
     duration = _sts_duration_seconds()
     aws_session = boto3.Session()
     token_source = AwsStsTokenSource(audience, aws_session, duration_seconds=duration)
+    try:
+        token_source.id_token()
+    except Exception as e:
+        raise RuntimeError(
+            "AWS STS GetWebIdentityToken fallito. Sul ruolo Studio servono permessi "
+            "sts:GetWebIdentityToken; verifica audience "
+            f"({_ENV_STS_AUDIENCE} o {_ENV_DATABRICKS_TOKEN_AUDIENCE}). Dettaglio: {e}"
+        ) from e
 
     @credentials_strategy("aws-sts-wif", [])
     def aws_sts_wif(cfg: Config) -> Any:
         provider = oidc_credentials_provider(cfg, token_source)
         if provider is None:
-            raise RuntimeError("Could not create the Databricks OIDC credentials provider")
+            raise RuntimeError(
+                "OIDC credentials provider non creato dopo STS ok — "
+                "controlla client_id/account_id/host Databricks"
+            )
         return provider
 
-    with _pat_env_cleared():
+    @contextmanager
+    def _sdk_env_for_oidc() -> Iterator[None]:
+        """Avoid forcing OAuth token_audience from STS-only env when split var is set."""
+        saved: dict[str, str] = {}
+        if (os.environ.get(_ENV_STS_AUDIENCE) or "").strip():
+            if _ENV_DATABRICKS_TOKEN_AUDIENCE in os.environ:
+                saved[_ENV_DATABRICKS_TOKEN_AUDIENCE] = os.environ.pop(_ENV_DATABRICKS_TOKEN_AUDIENCE)
+        try:
+            yield
+        finally:
+            os.environ.update(saved)
+
+    with _pat_env_cleared(), _sdk_env_for_oidc():
         config = Config(
             host=host,
             account_id=account_id,
