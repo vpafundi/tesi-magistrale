@@ -5,13 +5,23 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, TypeVar
 
 from ..config.experiment import ExperimentConfig
+from .databricks_auth import refresh_databricks_env_token, wif_configured
 
 _PARENT_RUN_FILE = ".mlflow_parent_run_id"
+
+T = TypeVar("T")
+
+_AUTH_PATTERNS = re.compile(
+    r"401|403|unauthori[sz]ed|invalid.*token|expired.*token|token.*expired|authentication",
+    re.IGNORECASE,
+)
 
 
 def tracking_enabled(cfg: ExperimentConfig) -> bool:
@@ -39,6 +49,45 @@ def _resolve_experiment_name(cfg: ExperimentConfig) -> str:
     )
 
 
+def is_auth_error(exc: BaseException) -> bool:
+    """Heuristic: Databricks/MLflow credential or permission failures."""
+    if hasattr(exc, "get_http_status_code"):
+        code = exc.get_http_status_code()  # type: ignore[attr-defined]
+        if code in (401, 403):
+            return True
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    if status in (401, 403):
+        return True
+    msg = str(exc)
+    if _AUTH_PATTERNS.search(msg):
+        return True
+    cause = exc.__cause__
+    if cause is not None and cause is not exc:
+        return is_auth_error(cause)
+    return False
+
+
+def mlflow_with_auth_retry(
+    fn: Callable[[], T],
+    *,
+    logger: logging.Logger,
+    on_before_mlflow: Callable[[], None] | None = None,
+) -> T:
+    """Run ``fn`` once; on auth error with WIF configured, refresh token and retry once."""
+    if on_before_mlflow:
+        on_before_mlflow()
+    try:
+        return fn()
+    except Exception as e:
+        if not wif_configured() or not is_auth_error(e):
+            raise
+        logger.warning("mlflow: auth error, refreshing Databricks WIF token and retrying once: %s", e)
+        refresh_databricks_env_token(logger)
+        if on_before_mlflow:
+            on_before_mlflow()
+        return fn()
+
+
 class MlflowExperimentTracker:
     """Thin wrapper: no-op when tracking disabled or mlflow missing."""
 
@@ -59,6 +108,10 @@ class MlflowExperimentTracker:
         self._mlflow = mlflow
         return mlflow
 
+    def _ensure_credentials(self) -> None:
+        if wif_configured():
+            refresh_databricks_env_token(self.logger)
+
     def _configure(self) -> None:
         mlflow = self._import_mlflow()
         uri = (self.cfg.tracking.mlflow.tracking_uri or os.environ.get("MLFLOW_TRACKING_URI") or "").strip()
@@ -66,6 +119,10 @@ class MlflowExperimentTracker:
             mlflow.set_tracking_uri(uri)
         elif os.environ.get("DATABRICKS_HOST"):
             mlflow.set_tracking_uri("databricks")
+
+    def _before_mlflow(self) -> None:
+        self._ensure_credentials()
+        self._configure()
 
     def _base_tags(self) -> dict[str, str]:
         tr = self.cfg.tracking
@@ -93,7 +150,7 @@ class MlflowExperimentTracker:
             yield None
             return
         mlflow = self._import_mlflow()
-        self._configure()
+        self._before_mlflow()
         exp_name = _resolve_experiment_name(self.cfg)
         mlflow.set_experiment(exp_name)
         parent = parent_run_id
@@ -105,13 +162,17 @@ class MlflowExperimentTracker:
 
     def smoke_test(self, *, run_name: str = "connectivity-smoke") -> str:
         """Create a minimal run; returns MLflow run_id."""
-        with self._run(run_name, nested=False) as run:
-            if run is None:
-                raise RuntimeError("tracking non abilitato in config")
-            mlflow = self._import_mlflow()
-            mlflow.log_param("smoke", True)
-            mlflow.log_metric("ping", 1.0)
-            return str(run.info.run_id)
+
+        def _body() -> str:
+            with self._run(run_name, nested=False) as run:
+                if run is None:
+                    raise RuntimeError("tracking non abilitato in config")
+                mlflow = self._import_mlflow()
+                mlflow.log_param("smoke", True)
+                mlflow.log_metric("ping", 1.0)
+                return str(run.info.run_id)
+
+        return mlflow_with_auth_retry(_body, logger=self.logger, on_before_mlflow=self._before_mlflow)
 
     def log_prepare(
         self,
@@ -123,8 +184,9 @@ class MlflowExperimentTracker:
         if not tracking_enabled(self.cfg):
             self.logger.info("mlflow: skip prepare (tracking disabled)")
             return None
-        run_name = f"prepare__{self.cfg.experiment_id}"
-        try:
+
+        def _body() -> str | None:
+            run_name = f"prepare__{self.cfg.experiment_id}"
             with self._run(run_name, nested=False) as run:
                 if run is None:
                     return None
@@ -156,8 +218,15 @@ class MlflowExperimentTracker:
                         mlflow.log_artifact(str(run_cfg_path))
                 run_id = str(run.info.run_id)
                 (exp_dir / _PARENT_RUN_FILE).write_text(run_id, encoding="utf-8")
-                self.logger.info("mlflow: prepare run_id=%s experiment=%s", run_id, _resolve_experiment_name(self.cfg))
+                self.logger.info(
+                    "mlflow: prepare run_id=%s experiment=%s",
+                    run_id,
+                    _resolve_experiment_name(self.cfg),
+                )
                 return run_id
+
+        try:
+            return mlflow_with_auth_retry(_body, logger=self.logger, on_before_mlflow=self._before_mlflow)
         except Exception as e:
             self.logger.warning("mlflow: prepare logging failed: %s", e)
             return None
@@ -177,7 +246,8 @@ class MlflowExperimentTracker:
         parent_file = exp_dir / _PARENT_RUN_FILE
         if parent_file.is_file():
             parent_id = parent_file.read_text(encoding="utf-8").strip()
-        try:
+
+        def _body() -> None:
             with self._run(f"classic__{slug}", nested=True, parent_run_id=parent_id) as run:
                 if run is None:
                     return
@@ -197,6 +267,9 @@ class MlflowExperimentTracker:
                         if p.is_file():
                             mlflow.log_artifact(str(p))
                 self.logger.info("mlflow: classic slug=%s logged", slug)
+
+        try:
+            mlflow_with_auth_retry(_body, logger=self.logger, on_before_mlflow=self._before_mlflow)
         except Exception as e:
             self.logger.warning("mlflow: classic logging failed slug=%s: %s", slug, e)
 

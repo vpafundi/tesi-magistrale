@@ -1,0 +1,31 @@
+# BGE-M3 dense + LogReg con Optuna (CV train+val, embeddings pool precalcolati una volta).
+experiment_id: holdout_curated_v1__documentazione_medica_bge_m3_tuned
+extends: holdout_curated_v1__documentazione_medica.yaml
+
+meta:
+  description: >
+    Baseline BGE-M3 + LogReg con Optuna (CV grouped su train+val, refit, test held-out).
+    Testo BGE troncato a 8192 token; stesso split del TF-IDF curated.
+  sagemaker_instance_type: ml.g5.xlarge
+
+runs:
+  classic:
+    - method: bge_m3_logreg_tuned
+      embedding_model: BAAI/bge-m3
+      max_seq_length: 8192
+      encode_batch_size: 32
+      tuning:
+        strategy: cv
+        n_splits: 5
+        n_trials: 50
+        seed: 42
+        refit_on: train_val
+        storage: null
+      search_space:
+        C: {low: 0.1, high: 100, log: true}
+        class_weight: [balanced, null]
+  slm: []
+
+training:
+  enabled: false
+  base_model: ""

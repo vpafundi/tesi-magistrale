@@ -5,15 +5,39 @@ Integrazione opzionale: **non cambia** `config_hash` (la chiave `tracking` è es
 ## Dipendenze e credenziali
 
 ```bash
-uv pip install mlflow
-# oppure
-uv sync --group tracking
+uv sync --group tracking   # mlflow + boto3 + databricks-sdk
+```
 
+### Locale (Mac) — PAT manuale
+
+```bash
 export DATABRICKS_HOST="https://<workspace>.cloud.databricks.com"
 export DATABRICKS_TOKEN="dapi..."    # PAT nonprod — non in git
 export MLFLOW_TRACKING_URI=databricks
-export MLFLOW_EXPERIMENT_NAME="/path/al/tuo/experiment"   # come in UI Databricks
+export MLFLOW_EXPERIMENT_NAME="/path/al/tuo/experiment"
 ```
+
+### SageMaker Studio — WIF (token short-lived)
+
+Il tracker può ottenere un token **senza PAT** se sono impostate:
+
+| Variabile | Ruolo |
+|-----------|--------|
+| `DATABRICKS_HOST` | URL workspace |
+| `DATABRICKS_ACCOUNT_ID` | Account Databricks |
+| `DATABRICKS_CLIENT_ID` | Service principal (OIDC) |
+| `DATABRICKS_TOKEN_AUDIENCE` | Audience per `sts:GetWebIdentityToken` |
+| `DATABRICKS_WIF_STS_DURATION` | Opzionale (default `3000`, max 3600) |
+
+Usa il ruolo AWS della sessione Studio (`boto3` default). All’avvio di ogni log MLflow (prepare/classic) viene richiesto un token WIF. Se MLflow risponde con **errore di autenticazione** (es. token scaduto dopo ~1h), il bridge **rigenera il token WIF e ritenta una volta** la stessa operazione.
+
+Stampa token per export manuale (stdout sensibile — non redirigere nei log job):
+
+```bash
+export DATABRICKS_TOKEN=$(uv run python -m slm_baseline.cli databricks-token)
+```
+
+### Abilitazione tracking
 
 Override senza edit YAML: `export TESI_TRACKING_ENABLED=1`
 
@@ -79,3 +103,4 @@ Ogni slug (`tfidf_logreg_tuned`, …) → **nested run** con `accuracy`, `macro_
 
 - `tracking-smoke` usa un dataset campione nel template; per prepare reale usa YAML con parquet curated.
 - Train / SLM: logging MLflow in roadmap; prepare + classic già coperti.
+- Run lunghe (es. Optuna multi-ore): il token PAT/WIF può scadere **prima** del log classic su MLflow; con WIF il retry al log della slug classic rigenera il token (nessun refresh proattivo in background).

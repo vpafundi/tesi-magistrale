@@ -16,7 +16,14 @@ from .persistence import (
     classic_model_ready,
     clear_classic_model,
     load_tfidf_model,
+    save_classic_model,
     save_tfidf_model,
+)
+from .tuning.bge_m3_logreg import (
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_ENCODE_BATCH_SIZE,
+    DEFAULT_MAX_SEQ_LENGTH,
+    BgeM3LogRegTunable,
 )
 from .predictors import (
     FIXED_TFIDF_LOGREG_PARAMS,
@@ -102,6 +109,31 @@ class ClassicMethodRegistry:
                 seed=data.seed,
                 cache_dir=cache_dir,
                 logger=logger,
+            )
+            out = tune_and_predict(
+                tuner,
+                data,
+                spec_params=spec.params,
+                artifacts_dir=artifacts_dir,
+                slug=slug,
+                logger=logger,
+                rerun=rerun,
+            )
+            return ClassicResult(pred=out.pred, proba_df=out.proba_df, extra_run_info=out.extra_run_info)
+
+        if method == "bge_m3_logreg_tuned":
+            method_params = {
+                k: v for k, v in spec.params.items() if k not in ("tuning", "search_space")
+            }
+            cache_dir = cache_root / "bge" / slug
+            tuner = BgeM3LogRegTunable(
+                macro_scope=data.macro_scope,
+                seed=data.seed,
+                cache_dir=cache_dir,
+                logger=logger,
+                embedding_model=str(method_params.get("embedding_model", DEFAULT_EMBEDDING_MODEL)),
+                max_seq_length=int(method_params.get("max_seq_length", DEFAULT_MAX_SEQ_LENGTH)),
+                encode_batch_size=int(method_params.get("encode_batch_size", DEFAULT_ENCODE_BATCH_SIZE)),
             )
             out = tune_and_predict(
                 tuner,

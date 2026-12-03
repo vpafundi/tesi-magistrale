@@ -313,6 +313,7 @@ Costante condivisa: `CHAT_TEMPLATE_KWARGS`.
 ### `evaluation/classic/` (import anche `classic.py`)
 
 - **`predict_majority`**, **`predict_random`**, **`predict_tfidf_logreg`**: baseline CPU; TF-IDF char n-gram + logreg, maschera probabilità sulle micro della macro.
+- **`tfidf_logreg_tuned`**, **`bge_m3_logreg_tuned`**: Optuna su train+val (grouped CV), refit `train_val`, predizione su test. TF-IDF: `FoldMatrixCache` per `(fold, preset features)` perché vectorizer e preset cambiano per trial. BGE-M3: **`GlobalEmbeddingCache`** — una encode sul pool `train∪val` sotto `cache/bge/<slug>/`, poi slice per fold; Optuna ottimizza solo LogReg (`C`, `class_weight`). BGE tronca a `max_seq_length` (default 8192); TF-IDF resta testo intero. Dipendenze BGE: gruppo uv `classic-embed` (`sentence-transformers`, `torch`); device opzionale `TESI_BGE_DEVICE`.
 
 ### `artifacts/metrics.py` (import anche `metrics.py`)
 

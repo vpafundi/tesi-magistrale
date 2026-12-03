@@ -62,16 +62,30 @@ def save_tfidf_model(
     return joblib_path, meta_path
 
 
-def load_tfidf_model(artifacts_dir: Path, slug: str) -> tuple[Any, dict[str, Any]]:
+def load_classic_model(artifacts_dir: Path, slug: str) -> tuple[Any, dict[str, Any]]:
     joblib_path = model_joblib_path(artifacts_dir, slug)
     meta_path = model_meta_path(artifacts_dir, slug)
     if not joblib_path.is_file() or not meta_path.is_file():
         raise FileNotFoundError(f"Modello classic mancante per slug={slug!r} in {artifacts_dir}")
     model = joblib.load(joblib_path)
-    if not hasattr(model, "vectorizer") or not hasattr(model, "clf"):
-        raise TypeError(f"Artefatto {joblib_path} non è un TfidfLogRegModel compatibile")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    method = meta.get("method", "")
+    if method == "bge_m3_logreg_tuned":
+        if not hasattr(model, "clf"):
+            raise TypeError(f"Artefatto {joblib_path} non è un BgeM3LogRegModel compatibile")
+    elif not hasattr(model, "vectorizer") or not hasattr(model, "clf"):
+        raise TypeError(f"Artefatto {joblib_path} non è un TfidfLogRegModel compatibile")
     return model, meta
+
+
+def load_tfidf_model(artifacts_dir: Path, slug: str) -> tuple[Any, dict[str, Any]]:
+    model, meta = load_classic_model(artifacts_dir, slug)
+    if meta.get("method") == "bge_m3_logreg_tuned":
+        raise TypeError(f"Slug {slug!r} è un modello BGE, usa load_classic_model")
+    return model, meta
+
+
+save_classic_model = save_tfidf_model
 
 
 def lora_adapter_ready(adapter_dir: Path) -> bool:
