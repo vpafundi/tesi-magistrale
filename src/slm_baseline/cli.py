@@ -49,6 +49,18 @@ def cmd_tracking_smoke(ns: argparse.Namespace) -> None:
     print(f"mlflow run_id={run_id}")
 
 
+def cmd_databricks_token(_ns: argparse.Namespace) -> None:
+    """Print a short-lived Databricks token (WIF) to stdout for shell export."""
+    from .tracking.databricks_auth import fetch_databricks_token_wif, wif_configured
+
+    if not wif_configured():
+        raise SystemExit(
+            "WIF non configurato: imposta DATABRICKS_HOST, DATABRICKS_ACCOUNT_ID, "
+            "DATABRICKS_CLIENT_ID, DATABRICKS_TOKEN_AUDIENCE"
+        )
+    print(fetch_databricks_token_wif())
+
+
 def cmd_prepare(ns: argparse.Namespace) -> None:
     """Create the experiment directory, splits, and manifests from a config file."""
     _orchestrator(ns).prepare(Path(ns.config), force=ns.force)
@@ -116,6 +128,12 @@ def main(argv: list[str] | None = None) -> None:
     p_tsm.add_argument("--config", required=True, help="YAML con blocco tracking abilitato")
     p_tsm.add_argument("--run-name", default="cli-tracking-smoke")
     p_tsm.set_defaults(func=cmd_tracking_smoke)
+
+    p_dbt = sub.add_parser(
+        "databricks-token",
+        help="Stampa token Databricks short-lived (WIF) su stdout — sensibile, non loggare",
+    )
+    p_dbt.set_defaults(func=cmd_databricks_token)
 
     p_prep = sub.add_parser("prepare", help="Crea cartella esperimento, split, manifest, run_config")
     p_prep.add_argument("--config", required=True)

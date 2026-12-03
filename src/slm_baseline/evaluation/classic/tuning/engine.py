@@ -20,9 +20,9 @@ from sklearn.model_selection import StratifiedGroupKFold
 from ..persistence import (
     classic_model_ready,
     clear_classic_model,
-    load_tfidf_model,
+    load_classic_model,
     model_joblib_path,
-    save_tfidf_model,
+    save_classic_model,
 )
 from ..predictors import masked_predictions_from_proba
 from .protocols import TunableMethod
@@ -108,7 +108,7 @@ def tune_and_predict(
         clear_classic_model(artifacts_dir, slug)
     elif classic_model_ready(artifacts_dir, slug):
         logger.info("tuning: load saved model slug=%s (skip Optuna + refit)", slug)
-        model, meta = load_tfidf_model(artifacts_dir, slug)
+        model, meta = load_classic_model(artifacts_dir, slug)
         proba, classes = method.predict_proba(model, data.test_df)  # type: ignore[attr-defined]
         preds = _preds_from_proba(proba, classes, data.test_df, data)
         pred_series = pd.Series(preds, index=data.test_df.index)
@@ -144,6 +144,8 @@ def tune_and_predict(
     pruner = MedianPruner(n_startup_trials=5, n_warmup_steps=1)
 
     folds = _build_folds(data, tuning)
+    if hasattr(method, "prepare_pool"):
+        method.prepare_pool(data, artifacts_dir, logger=logger)  # type: ignore[attr-defined]
     logger.info(
         "tuning start method=%s strategy=%s folds=%s n_trials=%s pool_train=%s val=%s test=%s journal=%s",
         getattr(method, "name", type(method).__name__),
@@ -299,7 +301,7 @@ def tune_and_predict(
     json_path = artifacts_dir / f"tuning__{slug}.json"
     json_path.write_text(json.dumps(tuning_json, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    joblib_path, meta_path = save_tfidf_model(
+    joblib_path, meta_path = save_classic_model(
         artifacts_dir,
         slug,
         final_model,  # type: ignore[arg-type]
