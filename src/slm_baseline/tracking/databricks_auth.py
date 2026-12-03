@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import boto3
@@ -17,6 +19,19 @@ _ENV_CLIENT_ID = "DATABRICKS_CLIENT_ID"
 _ENV_AUDIENCE = "DATABRICKS_TOKEN_AUDIENCE"
 _ENV_STS_DURATION = "DATABRICKS_WIF_STS_DURATION"
 _DEFAULT_STS_DURATION = 3000
+
+# SDK rejects mixing PAT env with OIDC/WIF (oauth + pat).
+_PAT_ENV_KEYS = ("DATABRICKS_TOKEN",)
+
+
+@contextmanager
+def _pat_env_cleared() -> Iterator[None]:
+    """Remove PAT from env while the SDK performs OIDC exchange."""
+    saved = {k: os.environ.pop(k) for k in _PAT_ENV_KEYS if k in os.environ}
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
 
 
 class AwsStsTokenSource(oidc.IdTokenSource):
@@ -89,13 +104,14 @@ def fetch_databricks_token_wif() -> str:
             raise RuntimeError("Could not create the Databricks OIDC credentials provider")
         return provider
 
-    config = Config(
-        host=host,
-        account_id=account_id,
-        client_id=client_id,
-        credentials_strategy=aws_sts_wif,
-    )
-    auth = config.authenticate()
+    with _pat_env_cleared():
+        config = Config(
+            host=host,
+            account_id=account_id,
+            client_id=client_id,
+            credentials_strategy=aws_sts_wif,
+        )
+        auth = config.authenticate()
     header = auth.get("Authorization") or ""
     return header.removeprefix("Bearer ").strip()
 

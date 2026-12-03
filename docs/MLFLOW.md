@@ -31,6 +31,8 @@ Il tracker può ottenere un token **senza PAT** se sono impostate:
 
 Usa il ruolo AWS della sessione Studio (`boto3` default). All’avvio di ogni log MLflow (prepare/classic) viene richiesto un token WIF. Se MLflow risponde con **errore di autenticazione** (es. token scaduto dopo ~1h), il bridge **rigenera il token WIF e ritenta una volta** la stessa operazione.
 
+**Non** esportare un PAT in `DATABRICKS_TOKEN` insieme alle variabili WIF: il SDK Databricks rifiuta `oauth and pat`. Con WIF attivo, lascia `DATABRICKS_TOKEN` vuota (il bridge la imposta dopo lo scambio OIDC). Se avevi un PAT legacy in shell: `unset DATABRICKS_TOKEN` prima di `tracking-smoke`.
+
 Stampa token per export manuale (stdout sensibile — non redirigere nei log job):
 
 ```bash

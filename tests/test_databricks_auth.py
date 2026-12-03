@@ -28,6 +28,7 @@ def test_fetch_databricks_token_wif_mocked(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("DATABRICKS_ACCOUNT_ID", "acct")
     monkeypatch.setenv("DATABRICKS_CLIENT_ID", "sp")
     monkeypatch.setenv("DATABRICKS_TOKEN_AUDIENCE", "aud")
+    monkeypatch.setenv("DATABRICKS_TOKEN", "stale-pat-should-not-break-wif")
 
     class FakeConfig:
         def __init__(self, **kwargs: object) -> None:
