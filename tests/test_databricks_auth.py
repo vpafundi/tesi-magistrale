@@ -49,6 +49,26 @@ def test_fetch_databricks_token_wif_mocked(monkeypatch: pytest.MonkeyPatch) -> N
     assert token == "fake-token-xyz"
 
 
+def test_mlflow_env_isolates_oauth_vars_after_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABRICKS_HOST", "https://example.cloud.databricks.com")
+    monkeypatch.setenv("DATABRICKS_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("DATABRICKS_CLIENT_ID", "sp")
+    monkeypatch.setenv("AWS_WEB_IDENTITY_TOKEN_AUDIENCE", "aud")
+    from databricks.sdk import oidc as db_oidc
+
+    monkeypatch.setattr("slm_baseline.tracking.databricks_auth.Config", type("C", (), {
+        "__init__": lambda self, **k: None,
+        "authenticate": lambda self: {"Authorization": "Bearer tok"},
+    }))
+    monkeypatch.setattr(
+        "slm_baseline.tracking.databricks_auth.AwsStsTokenSource.id_token",
+        lambda self: db_oidc.IdToken(jwt="stub-jwt"),
+    )
+    refresh_databricks_env_token(logging.getLogger("test"))
+    assert os.environ.get("DATABRICKS_CLIENT_ID") is None
+    assert wif_configured() is True
+
+
 def test_refresh_databricks_env_token_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABRICKS_HOST", "https://example.cloud.databricks.com")
     calls = {"n": 0}

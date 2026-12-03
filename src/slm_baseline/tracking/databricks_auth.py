@@ -6,6 +6,7 @@ import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import boto3
@@ -24,6 +25,55 @@ _DEFAULT_STS_DURATION = 3000
 
 # SDK rejects mixing PAT env with OIDC/WIF (oauth + pat).
 _PAT_ENV_KEYS = ("DATABRICKS_TOKEN",)
+# MLflow SDK workspace client: only HOST + TOKEN; OAuth vars must not stay in env with the token.
+_MLFLOW_OAUTH_ENV_KEYS = (
+    _ENV_ACCOUNT_ID,
+    _ENV_CLIENT_ID,
+    _ENV_DATABRICKS_TOKEN_AUDIENCE,
+    _ENV_STS_AUDIENCE,
+)
+
+
+@dataclass(frozen=True)
+class WifSettings:
+    host: str
+    account_id: str
+    client_id: str
+    sts_audience: str
+    sts_duration: int
+
+
+_wif_settings: WifSettings | None = None
+
+
+def _read_wif_settings_from_env() -> WifSettings | None:
+    if not all(
+        (
+            _env_host(),
+            (os.environ.get(_ENV_ACCOUNT_ID) or "").strip(),
+            (os.environ.get(_ENV_CLIENT_ID) or "").strip(),
+            _sts_audience(),
+        )
+    ):
+        return None
+    return WifSettings(
+        host=_env_host(),
+        account_id=os.environ[_ENV_ACCOUNT_ID].strip(),
+        client_id=os.environ[_ENV_CLIENT_ID].strip(),
+        sts_audience=_sts_audience(),
+        sts_duration=_sts_duration_seconds(),
+    )
+
+
+def _cache_wif_settings(settings: WifSettings) -> None:
+    global _wif_settings
+    _wif_settings = settings
+
+
+def _isolate_mlflow_databricks_env() -> None:
+    """Keep WIF params in memory only; MLflow sees PAT-style HOST+TOKEN."""
+    for key in _MLFLOW_OAUTH_ENV_KEYS:
+        os.environ.pop(key, None)
 
 
 def _sts_audience() -> str:
@@ -64,15 +114,10 @@ def _env_host() -> str:
 
 
 def wif_configured() -> bool:
-    """True when all WIF-related environment variables are set."""
-    return all(
-        (
-            _env_host(),
-            (os.environ.get(_ENV_ACCOUNT_ID) or "").strip(),
-            (os.environ.get(_ENV_CLIENT_ID) or "").strip(),
-            _sts_audience(),
-        )
-    )
+    """True when WIF is available (env or cached after first refresh)."""
+    if _wif_settings is not None:
+        return True
+    return _read_wif_settings_from_env() is not None
 
 
 def _sts_duration_seconds() -> int:
@@ -88,8 +133,11 @@ def _sts_duration_seconds() -> int:
 
 def verify_sts_web_identity_token() -> None:
     """Raise with a clear message if ``sts:GetWebIdentityToken`` fails (IAM / audience)."""
-    audience = _sts_audience()
-    duration = _sts_duration_seconds()
+    settings = _read_wif_settings_from_env()
+    if settings is None:
+        raise RuntimeError("WIF non configurato (variabili env mancanti)")
+    audience = settings.sts_audience
+    duration = settings.sts_duration
     aws_session = boto3.Session()
     token_source = AwsStsTokenSource(audience, aws_session, duration_seconds=duration)
     try:
@@ -108,17 +156,19 @@ def fetch_databricks_token_wif() -> str:
     Raises:
         RuntimeError: WIF env incomplete or authentication failed.
     """
-    if not wif_configured():
+    settings = _wif_settings or _read_wif_settings_from_env()
+    if settings is None:
         raise RuntimeError(
             f"WIF non configurato: servono {_ENV_HOST}, "
             f"{_ENV_ACCOUNT_ID}, {_ENV_CLIENT_ID}, "
             f"{_ENV_STS_AUDIENCE} (o {_ENV_DATABRICKS_TOKEN_AUDIENCE})"
         )
-    host = _env_host()
-    account_id = os.environ[_ENV_ACCOUNT_ID].strip()
-    client_id = os.environ[_ENV_CLIENT_ID].strip()
-    audience = _sts_audience()
-    duration = _sts_duration_seconds()
+    _cache_wif_settings(settings)
+    host = settings.host
+    account_id = settings.account_id
+    client_id = settings.client_id
+    audience = settings.sts_audience
+    duration = settings.sts_duration
     aws_session = boto3.Session()
     token_source = AwsStsTokenSource(audience, aws_session, duration_seconds=duration)
     try:
@@ -168,10 +218,11 @@ def refresh_databricks_env_token(logger: logging.Logger | None = None) -> None:
     """Set ``DATABRICKS_TOKEN`` (and ``DATABRICKS_HOST``) from WIF; never logs the token."""
     log = logger or logging.getLogger("slm_baseline.pipeline")
     token = fetch_databricks_token_wif()
+    host = _wif_settings.host if _wif_settings else _env_host()
     os.environ["DATABRICKS_TOKEN"] = token
-    host = _env_host()
     if host:
         os.environ[_ENV_HOST] = host
+    _isolate_mlflow_databricks_env()
     if not os.environ.get("MLFLOW_TRACKING_URI"):
         os.environ["MLFLOW_TRACKING_URI"] = "databricks"
     log.info("databricks: refreshed short-lived token via WIF (not logged)")
