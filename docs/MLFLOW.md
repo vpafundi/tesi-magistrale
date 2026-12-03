@@ -36,7 +36,15 @@ Diagnostica STS senza MLflow:
 uv run python -m slm_baseline.cli databricks-wif-check
 ```
 
-Usa il ruolo AWS della sessione Studio (`boto3` default). All’avvio di ogni log MLflow (prepare/classic) viene richiesto un token WIF. Se MLflow risponde con **errore di autenticazione** (es. token scaduto dopo ~1h), il bridge **rigenera il token WIF e ritenta una volta** la stessa operazione.
+Usa il ruolo AWS della sessione Studio (`boto3` default).
+
+**Flusso auth MLflow (WIF):**
+
+1. Se `DATABRICKS_TOKEN` è già valorizzato → MLflow lo usa (resta in env per tutta la sessione shell).
+2. Se è vuoto e WIF è configurato → STS/OIDC, scrive il token in `DATABRICKS_TOKEN`.
+3. Se la chiamata MLflow fallisce per auth (token scaduto) e WIF è configurato → nuovo token WIF + **un retry**.
+
+Con solo PAT (Mac, senza WIF): devi aggiornare `DATABRICKS_TOKEN` a mano se scade; non c’è refresh automatico.
 
 **Non** esportare un PAT in `DATABRICKS_TOKEN` insieme alle variabili WIF: il SDK Databricks rifiuta `oauth and pat`. Con WIF attivo, lascia `DATABRICKS_TOKEN` vuota (il bridge la imposta dopo lo scambio OIDC e **rimuove** `DATABRICKS_CLIENT_ID` / audience dall’env così MLflow usa solo host+token). Se avevi un PAT legacy in shell: `unset DATABRICKS_TOKEN` prima di `tracking-smoke`.
 

@@ -214,6 +214,18 @@ def fetch_databricks_token_wif() -> str:
     return header.removeprefix("Bearer ").strip()
 
 
+def databricks_token_in_env() -> bool:
+    return bool((os.environ.get("DATABRICKS_TOKEN") or "").strip())
+
+
+def ensure_databricks_token_for_mlflow(logger: logging.Logger | None = None) -> None:
+    """Use existing ``DATABRICKS_TOKEN``; fetch via WIF only when missing and WIF is configured."""
+    if databricks_token_in_env():
+        return
+    if wif_configured():
+        refresh_databricks_env_token(logger)
+
+
 def refresh_databricks_env_token(logger: logging.Logger | None = None) -> None:
     """Set ``DATABRICKS_TOKEN`` (and ``DATABRICKS_HOST``) from WIF; never logs the token."""
     log = logger or logging.getLogger("slm_baseline.pipeline")

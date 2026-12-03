@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import Any, Iterator, TypeVar
 
 from ..config.experiment import ExperimentConfig
-from .databricks_auth import refresh_databricks_env_token, wif_configured
+from .databricks_auth import (
+    databricks_token_in_env,
+    ensure_databricks_token_for_mlflow,
+    refresh_databricks_env_token,
+    wif_configured,
+)
 
 _PARENT_RUN_FILE = ".mlflow_parent_run_id"
 
@@ -79,7 +84,14 @@ def mlflow_with_auth_retry(
     try:
         return fn()
     except Exception as e:
-        if not wif_configured() or not is_auth_error(e):
+        if not is_auth_error(e):
+            raise
+        if not wif_configured():
+            if databricks_token_in_env():
+                raise RuntimeError(
+                    "mlflow: token scaduto o non valido e WIF non configurato "
+                    "(rinnova DATABRICKS_TOKEN manualmente o imposta le variabili WIF)"
+                ) from e
             raise
         logger.warning("mlflow: auth error, refreshing Databricks WIF token and retrying once: %s", e)
         refresh_databricks_env_token(logger)
@@ -109,8 +121,7 @@ class MlflowExperimentTracker:
         return mlflow
 
     def _ensure_credentials(self) -> None:
-        if wif_configured():
-            refresh_databricks_env_token(self.logger)
+        ensure_databricks_token_for_mlflow(self.logger)
 
     def _configure(self) -> None:
         mlflow = self._import_mlflow()

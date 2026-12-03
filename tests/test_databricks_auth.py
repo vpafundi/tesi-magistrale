@@ -116,11 +116,48 @@ def test_mlflow_with_auth_retry_refreshes_on_auth_error(monkeypatch: pytest.Monk
     assert len(refresh_calls) == 1
 
 
+def test_ensure_databricks_token_skips_when_env_token_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    from slm_baseline.tracking.databricks_auth import ensure_databricks_token_for_mlflow
+
+    monkeypatch.setenv("DATABRICKS_TOKEN", "already-there")
+    calls: list[int] = []
+
+    def _refresh(logger: logging.Logger | None = None) -> None:
+        calls.append(1)
+
+    monkeypatch.setattr(
+        "slm_baseline.tracking.databricks_auth.refresh_databricks_env_token",
+        _refresh,
+    )
+    monkeypatch.setattr("slm_baseline.tracking.databricks_auth.wif_configured", lambda: True)
+    ensure_databricks_token_for_mlflow()
+    assert calls == []
+
+
+def test_ensure_databricks_token_fetches_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from slm_baseline.tracking.databricks_auth import ensure_databricks_token_for_mlflow
+
+    monkeypatch.delenv("DATABRICKS_TOKEN", raising=False)
+    calls: list[int] = []
+
+    def _refresh(logger: logging.Logger | None = None) -> None:
+        calls.append(1)
+
+    monkeypatch.setattr(
+        "slm_baseline.tracking.databricks_auth.refresh_databricks_env_token",
+        _refresh,
+    )
+    monkeypatch.setattr("slm_baseline.tracking.databricks_auth.wif_configured", lambda: True)
+    ensure_databricks_token_for_mlflow()
+    assert calls == [1]
+
+
 def test_mlflow_with_auth_retry_no_retry_without_wif(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("slm_baseline.tracking.mlflow_bridge.wif_configured", lambda: False)
+    monkeypatch.setattr("slm_baseline.tracking.mlflow_bridge.databricks_token_in_env", lambda: True)
 
     def flaky() -> str:
         raise RuntimeError("401 Unauthorized")
 
-    with pytest.raises(RuntimeError, match="401"):
+    with pytest.raises(RuntimeError, match="WIF non configurato"):
         mlflow_with_auth_retry(flaky, logger=logging.getLogger("test"))
