@@ -50,9 +50,15 @@ Esempio path su SageMaker (decommenta in `.env` se il parquet è nella root del 
 # OUTPUT_DIR=/home/sagemaker-user/tesi-magistrale/outputs
 ```
 
-### Dipendenze uv
+### Python e dipendenze uv
+
+**Usa Python 3.14**, non 3.15: `torch` (gruppo `classic-embed` / training) pubblica wheel solo per `cp314`. Su Studio, se `python --version` è 3.15, il repo include [`.python-version`](../.python-version) per `uv`:
 
 ```bash
+uv python install 3.14
+uv python pin 3.14
+python --version   # deve essere 3.14.x
+
 uv sync --group dev --group classic-embed --group tracking --group sagemaker
 ```
 
