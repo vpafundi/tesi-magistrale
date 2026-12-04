@@ -8,26 +8,47 @@ Per contesto architetturale vedi [FRAMEWORK.md](FRAMEWORK.md); per MLflow/WIF [M
 
 ## 1. Ambiente
 
-### Variabili
+### Variabili d’ambiente (riferimento unico)
 
-| Variabile | Ruolo |
-|-----------|--------|
-| `REPO_ROOT` | Root del repository (opzionale: calcolata dal package) |
-| `DATA_DIR` | Base path dataset in locale (`dataset.path` relativi) |
-| `OUTPUT_DIR` | `outputs/experiments/<id>/` |
-| `S3_PREFIX` | Upload artefatti (`sync` / `sync.auto` nel YAML) |
-| `DATA_S3_PREFIX` | Base S3 se `dataset.source: s3` con path relativo |
-| `BGE_DEVICE` | `cuda` / `cpu` per encode BGE |
-| `TRACKING_ENABLED` | `1` forza MLflow anche se `tracking.enabled: false` nel YAML |
-| `LOG_LEVEL` | `INFO`, `DEBUG`, … |
+La CLI (`python -m slm_baseline.cli`) carica [`.env`](../.env.example) all’avvio con `override=false`: valori **già esportati** in shell/bashrc hanno precedenza. Path alternativo al file: `ENV_FILE=/path/.env`.
+
+| Variabile | Obbligatoria | In `.env.example` | Ruolo |
+|-----------|--------------|-------------------|--------|
+| `REPO_ROOT` | No | (commento) | Sostituisce `${REPO_ROOT}` nel YAML; default = root del repo dal package |
+| `DATA_DIR` | No* | (commento) | Base per `dataset.path` relativi; default `<repo>/data`. *Su Studio spesso = path assoluto del repo se il parquet non è sotto `data/` |
+| `OUTPUT_DIR` | No | (commento) | Radice `outputs/`; default `<repo>/outputs`. Override CLI: `--output-root` |
+| `S3_PREFIX` | Per sync | Sì | Prefisso S3 artefatti (`${S3_PREFIX}` in YAML → `experiments/<id>/`) |
+| `DATA_S3_PREFIX` | Se dataset S3 | Sì | Base per `dataset.path` relativo con `dataset.source: s3` |
+| `BGE_DEVICE` | Per BGE su GPU | Sì | `cuda` / `cpu` / `mps` |
+| `PYTORCH_CUDA_ALLOC_CONF` | No | Sì | Es. `expandable_segments:True` (frammentazione VRAM) |
+| `LOG_LEVEL` | No | No | `DEBUG`, `INFO`, … (logger pipeline) |
+| `TRACKING_ENABLED` | No | No | `1` / `true` forza log MLflow anche con `tracking.enabled: false` nel YAML |
+| `MLFLOW_TRACKING_URI` | Se tracking | Sì | Es. `databricks` |
+| `MLFLOW_EXPERIMENT_NAME` | Se tracking | Sì | Path experiment su Databricks |
+| `DATABRICKS_HOST` | WIF o PAT | Sì | URL workspace |
+| `DATABRICKS_ACCOUNT_ID` | WIF | Sì | Account id |
+| `DATABRICKS_CLIENT_ID` | WIF | Sì | Service principal |
+| `AWS_WEB_IDENTITY_TOKEN_AUDIENCE` | WIF su SageMaker | Sì | Audience STS (vedi [MLFLOW.md](MLFLOW.md)) |
+| `DATABRICKS_WIF_STS_DURATION` | No | No | Secondi token STS (default 3000) |
+| `DATABRICKS_TOKEN` | PAT senza WIF | No | **Non** impostare insieme a WIF; con WIF lascia vuota (la CLI la valorizza). Dettagli in [MLFLOW.md](MLFLOW.md) |
+| `HF_TOKEN` | Solo SLM/Gemma | No | Hub Hugging Face; non serve per la serie classic-only |
+| `UV_HTTP_TIMEOUT` | No | No | Solo per `uv sync` (non letta dalla CLI Python) |
+
+**Path senza `.env`:** se il repo ha `data/` e `outputs/` standard e lanci `uv run …` dalla root del progetto, **non serve** definire `REPO_ROOT`, `DATA_DIR`, `OUTPUT_DIR`.
 
 ### File `.env`
 
 ```bash
-cp .env.example .env   # compila una volta per macchina
+cp .env.example .env   # compila path assoluti Studio + S3/MLflow
 ```
 
-La CLI carica `.env` all’avvio (`override=false`: valori già in shell/bashrc vincono). Path alternativo: `ENV_FILE=/path/.env`.
+Esempio path su SageMaker (decommenta in `.env` se il parquet è nella root del clone):
+
+```bash
+# REPO_ROOT=/home/sagemaker-user/tesi-magistrale
+# DATA_DIR=/home/sagemaker-user/tesi-magistrale
+# OUTPUT_DIR=/home/sagemaker-user/tesi-magistrale/outputs
+```
 
 ### Dipendenze uv
 
@@ -71,9 +92,8 @@ Con `source: s3`, il parquet viene scaricato in `DATA_DIR/.s3_cache/` e riusato 
 Tutti i comandi dalla root del repo:
 
 ```bash
-export REPO_ROOT=$PWD DATA_DIR=$PWD OUTPUT_DIR=$PWD/outputs
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-# + BGE_DEVICE=cuda, S3_PREFIX, MLflow/Databricks se serve
+# Opzionale se già in .env o layout data/outputs standard:
+# export REPO_ROOT=$PWD DATA_DIR=$PWD OUTPUT_DIR=$PWD/outputs
 ```
 
 ### Step A — Master split (una volta)
