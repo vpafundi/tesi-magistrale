@@ -1,0 +1,70 @@
+experiment_id: holdout_42_minimal__denuncia_tfidf_bge_tuned
+extends: holdout_42_minimal.yaml
+
+meta:
+  description: >
+    Classic holdout_42 denuncia: majority, random, TF-IDF, TF-IDF+Optuna, BGE-M3+Optuna.
+  sagemaker_instance_type: ml.g5.4xlarge
+
+scope:
+  macro_category: denuncia
+
+split:
+  assignment_from: holdout_42_minimal
+
+data_checks:
+  min_per_class: 300
+
+sync:
+  s3_prefix: ${S3_PREFIX}
+  auto: true
+
+tracking:
+  enabled: true
+  environment: nonprod
+  log_artifacts: true
+  tags:
+    series: holdout_42_minimal
+    macro: denuncia
+  mlflow:
+    tracking_uri: ${MLFLOW_TRACKING_URI}
+    experiment_name: ${MLFLOW_EXPERIMENT_NAME}
+
+runs:
+  classic:
+    - majority
+    - random
+    - tfidf_logreg
+    - method: tfidf_logreg_tuned
+      cleanup_cache: true
+      tuning:
+        strategy: cv
+        n_splits: 5
+        n_trials: 50
+        seed: 42
+        refit_on: train_val
+        storage: null
+      search_space:
+        features: [char35, char36, word12]
+        C: {low: 0.1, high: 100, log: true}
+        class_weight: [balanced, null]
+    - method: bge_m3_logreg_tuned
+      embedding_model: BAAI/bge-m3
+      embedding_revision: null
+      max_seq_length: 8192
+      encode_batch_size: 16
+      cleanup_cache: true
+      tuning:
+        strategy: cv
+        n_splits: 5
+        n_trials: 50
+        seed: 42
+        refit_on: train_val
+        storage: null
+      search_space:
+        C: {low: 0.1, high: 100, log: true}
+        class_weight: [balanced, null]
+  slm: []
+
+training:
+  enabled: false

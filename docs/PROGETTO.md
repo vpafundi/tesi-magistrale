@@ -113,13 +113,13 @@ Ogni run salva `predictions__<slug>.parquet` e `metrics__<slug>.json`. In modali
 
 ### 5.6 Workflow esperimenti (file, CLI, SageMaker)
 
-1. **Config** — `configs/experiments/<nome>.yaml` con `extends: ../base.yaml` e variabili `${TESI_DATA_DIR}`, `${TESI_OUTPUT_DIR}`, `${TESI_S3_PREFIX}`.
+1. **Config** — `configs/experiments/<nome>.yaml` con `extends: ../base.yaml` e variabili `${DATA_DIR}`, `${OUTPUT_DIR}`, `${S3_PREFIX}`.
 2. **Prepare** — `python -m slm_baseline.cli prepare --config ...` crea `outputs/experiments/<id>/` con `config.resolved.yaml`, `manifest.json`, `splits.parquet`, `run_config.json`. Se la cartella esiste già con un `config_hash` diverso, il comando esce (o `--force`).
 3. **Run** — `cli run` esegue classiche + SLM (sottoprocessi `run_baseline --experiment-dir ...`). Le run già presenti vengono saltate salvo `--rerun`.
 4. **Compare** — `cli compare` aggrega in `outputs/comparison/summary.csv`; `slm_baseline.reporting.load_experiments` include righe aggregate k-fold (`__kfold_agg`).
 5. **Sync** — `cli sync` copia la cartella esperimento su S3 con `s3fs` (opzionale).
 
-Su SageMaker Studio: stesso repository, `uv sync --group sagemaker`, `export TESI_DATA_DIR=...` e `HF_TOKEN`, poi i comandi `cli` come in locale (o `uv run python -m slm_baseline.cli ...`). Notebook `00`/`01` possono impostare `CONFIG_PATH` verso lo stesso YAML.
+Su SageMaker Studio: stesso repository, `uv sync --group sagemaker`, `export DATA_DIR=...` e `HF_TOKEN`, poi i comandi `cli` come in locale (o `uv run python -m slm_baseline.cli ...`). Notebook `00`/`01` possono impostare `CONFIG_PATH` verso lo stesso YAML.
 
 ## 6. Infrastruttura
 

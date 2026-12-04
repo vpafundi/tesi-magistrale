@@ -13,8 +13,8 @@ _configured = False
 
 
 def pipeline_log_level(default: int = logging.INFO) -> int:
-    """Legge ``TESI_LOG_LEVEL`` (DEBUG, INFO, WARNING, …)."""
-    raw = os.environ.get("TESI_LOG_LEVEL", "").strip().upper()
+    """Legge ``LOG_LEVEL`` (DEBUG, INFO, WARNING, …)."""
+    raw = os.environ.get("LOG_LEVEL", "").strip().upper()
     if not raw:
         return default
     return getattr(logging, raw, default)

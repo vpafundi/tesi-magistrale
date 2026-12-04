@@ -18,6 +18,7 @@ import argparse
 import os
 from pathlib import Path
 
+from .config.env import load_project_env
 from .config.experiment import repo_root
 from .logging.core import setup_pipeline_logger
 from .pipeline.exceptions import PipelineError
@@ -25,16 +26,16 @@ from .pipeline.orchestrator import BaselineExperimentOrchestrator
 
 
 def _output_root_from_args(args: argparse.Namespace) -> Path:
-    """Return the outputs directory from ``--output-root`` or ``TESI_OUTPUT_DIR``."""
+    """Return the outputs directory from ``--output-root`` or ``OUTPUT_DIR``."""
     if getattr(args, "output_root", None):
         return Path(args.output_root).resolve()
-    return Path(os.environ.get("TESI_OUTPUT_DIR", str(repo_root() / "outputs"))).resolve()
+    return Path(os.environ.get("OUTPUT_DIR", str(repo_root() / "outputs"))).resolve()
 
 
 def _apply_output_root_env(path: Path | None) -> None:
-    """Set ``TESI_OUTPUT_DIR`` to the output root selected for this CLI invocation."""
+    """Set ``OUTPUT_DIR`` to the output root selected for this CLI invocation."""
     if path is not None:
-        os.environ["TESI_OUTPUT_DIR"] = str(path.resolve())
+        os.environ["OUTPUT_DIR"] = str(path.resolve())
 
 
 def _orchestrator(args: argparse.Namespace) -> BaselineExperimentOrchestrator:
@@ -129,7 +130,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--output-root",
         default=None,
-        help="Override cartella outputs (imposta TESI_OUTPUT_DIR per questa invocazione)",
+        help="Override cartella outputs (imposta OUTPUT_DIR per questa invocazione)",
     )
 
     sub = p.add_subparsers(dest="command", required=True)
@@ -196,6 +197,7 @@ def main(argv: list[str] | None = None) -> None:
     p_syn.set_defaults(func=cmd_sync)
 
     args = p.parse_args(argv)
+    load_project_env()
     oroot = Path(args.output_root).resolve() if args.output_root else None
     _apply_output_root_env(oroot)
 

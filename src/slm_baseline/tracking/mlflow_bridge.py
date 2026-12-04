@@ -30,7 +30,7 @@ _AUTH_PATTERNS = re.compile(
 
 
 def tracking_enabled(cfg: ExperimentConfig) -> bool:
-    env_force = os.environ.get("TESI_TRACKING_ENABLED", "").strip().lower()
+    env_force = os.environ.get("TRACKING_ENABLED", "").strip().lower()
     if env_force in ("0", "false", "no"):
         return False
     if env_force in ("1", "true", "yes"):
@@ -268,12 +268,31 @@ class MlflowExperimentTracker:
                 mlflow.log_param("slug", slug)
                 if run_info.get("loaded_from_disk"):
                     mlflow.set_tag("loaded_from_disk", "true")
+                runs_dir = exp_dir / "runs"
+                meta_path = runs_dir / f"model__{slug}.json"
+                model_meta: dict[str, Any] = {}
+                if meta_path.is_file():
+                    model_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                for tag_key in ("model_s3_uri", "model_local_path", "embedding_revision", "splits_hash", "config_hash"):
+                    val = model_meta.get(tag_key) or run_info.get(tag_key)
+                    if val is not None:
+                        mlflow.set_tag(tag_key, str(val))
+                best_params = model_meta.get("best_params") or run_info.get("best_params")
+                if isinstance(best_params, dict):
+                    for pk, pv in best_params.items():
+                        if pv is not None:
+                            mlflow.log_param(f"best_{pk}", pv)
                 for key in ("accuracy", "macro_f1", "weighted_f1", "invalid_rate"):
                     if key in metrics and metrics[key] is not None:
                         mlflow.log_metric(key, float(metrics[key]))
                 if self.cfg.tracking.log_artifacts:
-                    runs_dir = exp_dir / "runs"
-                    for pattern in (f"metrics__{slug}.json", f"model_card__{slug}.json", f"model_card__{slug}.md"):
+                    for pattern in (
+                        f"metrics__{slug}.json",
+                        f"model_card__{slug}.json",
+                        f"model_card__{slug}.md",
+                        f"model__{slug}.json",
+                        f"tuning__{slug}.json",
+                    ):
                         p = runs_dir / pattern
                         if p.is_file():
                             mlflow.log_artifact(str(p))

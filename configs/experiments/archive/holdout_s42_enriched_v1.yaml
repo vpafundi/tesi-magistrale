@@ -1,13 +1,9 @@
-experiment_id: holdout_s42_minimal
-extends: ../base.yaml
+experiment_id: holdout_s42_enriched_v1
+extends: ../../base.yaml
 
 meta:
-  description: >
-    Split canonico holdout sul sample legacy; classiche + SLM multi-modello (confronto famiglia s42).
+  description: Esperimento enriched_v1 su corpus sample legacy (variante storica).
   sagemaker_instance_type: ml.g5.2xlarge
-
-paths:
-  output_root: ${TESI_OUTPUT_DIR}
 
 dataset:
   path: data/df_sample_all.parquet
@@ -19,10 +15,10 @@ split:
   val_frac: 0.05
 
 prompt:
-  version: minimal
+  version: enriched_v1
 
 sequence:
-  max_seq_len_mode: manual
+  max_seq_len_mode: manual_plus_prompt
   max_seq_len: 15360
 
 runs:

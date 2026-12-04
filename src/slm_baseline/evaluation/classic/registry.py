@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -99,9 +100,17 @@ class ClassicMethodRegistry:
         slug: str,
         logger: logging.Logger,
         rerun: bool = False,
+        repro_context: dict[str, Any] | None = None,
     ) -> ClassicResult:
         """Esegue metodo classic semplice o con tuning Optuna."""
         method = spec.method
+        cleanup_cache = bool(spec.params.get("cleanup_cache", True))
+
+        def _after_tuned(cache_dir: Path) -> None:
+            if cleanup_cache and cache_dir.is_dir():
+                shutil.rmtree(cache_dir, ignore_errors=True)
+                logger.info("classic: removed cache dir %s", cache_dir)
+
         if method == "tfidf_logreg_tuned":
             cache_dir = cache_root / "tfidf" / slug
             tuner = TfidfLogRegTunable(
@@ -118,12 +127,16 @@ class ClassicMethodRegistry:
                 slug=slug,
                 logger=logger,
                 rerun=rerun,
+                repro_context=repro_context,
             )
+            _after_tuned(cache_dir)
             return ClassicResult(pred=out.pred, proba_df=out.proba_df, extra_run_info=out.extra_run_info)
 
         if method == "bge_m3_logreg_tuned":
             method_params = {
-                k: v for k, v in spec.params.items() if k not in ("tuning", "search_space")
+                k: v
+                for k, v in spec.params.items()
+                if k not in ("tuning", "search_space", "cleanup_cache")
             }
             cache_dir = cache_root / "bge" / slug
             tuner = BgeM3LogRegTunable(
@@ -132,6 +145,7 @@ class ClassicMethodRegistry:
                 cache_dir=cache_dir,
                 logger=logger,
                 embedding_model=str(method_params.get("embedding_model", DEFAULT_EMBEDDING_MODEL)),
+                embedding_revision=method_params.get("embedding_revision"),
                 max_seq_length=int(method_params.get("max_seq_length", DEFAULT_MAX_SEQ_LENGTH)),
                 encode_batch_size=int(method_params.get("encode_batch_size", DEFAULT_ENCODE_BATCH_SIZE)),
             )
@@ -143,7 +157,9 @@ class ClassicMethodRegistry:
                 slug=slug,
                 logger=logger,
                 rerun=rerun,
+                repro_context=repro_context,
             )
+            _after_tuned(cache_dir)
             return ClassicResult(pred=out.pred, proba_df=out.proba_df, extra_run_info=out.extra_run_info)
 
         if method not in self._methods:

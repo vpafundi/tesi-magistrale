@@ -112,12 +112,12 @@ Se `uv` non è sul kernel Studio: `curl -LsSf https://astral.sh/uv/install.sh | 
 
 | Variabile | Default se assente | Uso |
 |-----------|-------------------|-----|
-| `TESI_REPO_ROOT` | root del repo (da `experiment.py`) | Percorsi assoluti interni |
-| `TESI_DATA_DIR` | `<repo>/data` | Base per `dataset.path` relativi |
-| `TESI_OUTPUT_DIR` | `<repo>/outputs` | `outputs/experiments/<experiment_id>/` |
-| `TESI_S3_PREFIX` | vuoto | Destinazione `cli sync` (es. `s3://bucket/tesi`) |
+| `REPO_ROOT` | root del repo (da `experiment.py`) | Percorsi assoluti interni |
+| `DATA_DIR` | `<repo>/data` | Base per `dataset.path` relativi |
+| `OUTPUT_DIR` | `<repo>/outputs` | `outputs/experiments/<experiment_id>/` |
+| `S3_PREFIX` | vuoto | Destinazione `cli sync` (es. `s3://bucket/tesi`) |
 
-Impostale in shell o nel job Studio; il CLI accetta anche `--output-root` (equivale a impostare `TESI_OUTPUT_DIR` per quella invocazione).
+Impostale in shell o nel job Studio; il CLI accetta anche `--output-root` (equivale a impostare `OUTPUT_DIR` per quella invocazione).
 
 ### Struttura YAML
 
@@ -130,13 +130,15 @@ Sezioni principali:
 |---------|----------------|
 | `experiment_id` | Nome cartella sotto `outputs/experiments/` |
 | `scope` | `macro_category`: filtra segmenti subito dopo il perimetro (prepare + classic + train) |
-| `dataset` | `path`, `text_column`, `sample: {n, frac, seed}` |
+| `dataset` | `source: local \| s3`, `path`, `s3_prefix` (o `DATA_S3_PREFIX`), `text_column`, `sample: {n, frac, seed}` |
 | `split` | `strategy`, `seed`, `test_frac`, `val_frac`, `k`, `assignment_from` (id master per ereditare split) |
 | `training` | `enabled`, `base_model`, `unsloth.*` (LoRA), `sampling.*` (cap `*_altro`, oversample micro) |
 | `prompt` | `version: minimal \| enriched_v1` |
 | `sequence` | `max_seq_len_mode`, `max_seq_len`, `tokenizers`, `headroom`, `multiple`, `token_sample_rows` |
 | `runs` | `classic`, `slm: [{model, modes}]`, `eval_split`, `limit`, `seed`, `gpu_mem` |
-| `sync` | `s3_prefix` |
+| `data_checks` | `min_per_class` (per macro, prima dello split; blocca `prepare` se una `sub_category` è sotto soglia) |
+| `sync` | `s3_prefix`, `auto` (upload S3 a fine `classic`, esclude `cache/` e `.npy`/`.npz`) |
+| `tracking` | MLflow (non entra in `config_hash`) |
 
 ### Modi `max_seq_len_mode`
 
@@ -191,9 +193,9 @@ uv run python -m slm_baseline.cli [--output-root PATH] <comando> ...
 | `train` | Export JSONL + subprocess Unsloth se `training.enabled` | `--config`, `--rerun`, `--dry-run` |
 | `slm` | Subprocess vLLM (`--lora-adapter` se adapter in manifest) | `--config`, `--rerun`, `--dry-run` |
 | `run` | `prepare` + `classic` + `slm` in sequenza | `--force`, `--rerun` |
-| `compare` | Scansiona tutti gli esperimenti, stampa tabella, salva `comparison/summary.csv` | (usa `TESI_OUTPUT_DIR` o `--output-root`) |
+| `compare` | Scansiona tutti gli esperimenti, stampa tabella, salva `comparison/summary.csv` | (usa `OUTPUT_DIR` o `--output-root`) |
 | `compare-family` | Unisce predizioni `holdout_s42__*` e metriche globali | `--slug`, `--family-prefix` |
-| `sync` | Copia ricorsiva cartella esperimento su `sync.s3_prefix/experiments/<id>` (s3fs) | `--config` oppure `--all` |
+| `sync` | Upload file-per-file su `s3_prefix/...` (stessa struttura di `outputs/`, senza cache embedding) | `--config` oppure `--all` |
 
 Esempi:
 
@@ -212,6 +214,15 @@ Implementazione: [`src/slm_baseline/cli.py`](../src/slm_baseline/cli.py).
 
 ## 6. Flussi consigliati
 
+### Serie classic `holdout_42_minimal` (curated, 4 macro)
+
+1. `prepare --config configs/experiments/holdout_42_minimal.yaml` (master split; deve allineare `splits_hash` alle SLM esportate su curated v1).
+2. Per ogni macro: `prepare` + `classic` su `holdout_42_minimal__<macro>_tfidf_bge_tuned.yaml` (baseline + TF-IDF/BGE Optuna).
+3. Variabili: `cp .env.example .env` in repo root; la CLI carica `.env` con `override=False` (`.bashrc` vince).
+4. Se `sync.auto: true`, a fine `classic` si tenta l’upload; su fallimento restano artefatti locali + `sync_status.json` (rilancia `cli sync --config ...`).
+
+YAML legacy in `configs/experiments/archive/`.
+
 ### Smoke test locale (solo classiche, 150 righe)
 
 1. Parquet in `data/sample/df_sample_150.parquet`.
@@ -221,7 +232,7 @@ Implementazione: [`src/slm_baseline/cli.py`](../src/slm_baseline/cli.py).
 
 ### Baseline SLM complete (Studio)
 
-1. `TESI_DATA_DIR` → parquet completo; `HF_TOKEN` per Gemma.
+1. `DATA_DIR` → parquet completo; `HF_TOKEN` per Gemma.
 2. `prepare` per `holdout_s42_minimal` e, se serve confronto prompt, `holdout_s42_enriched_v1`.
 3. `run` (o `slm` dopo prepare già fatto).
 4. `compare` → tabella unica; opzionale `sync --all`.
@@ -313,7 +324,7 @@ Costante condivisa: `CHAT_TEMPLATE_KWARGS`.
 ### `evaluation/classic/` (import anche `classic.py`)
 
 - **`predict_majority`**, **`predict_random`**, **`predict_tfidf_logreg`**: baseline CPU; TF-IDF char n-gram + logreg, maschera probabilità sulle micro della macro.
-- **`tfidf_logreg_tuned`**, **`bge_m3_logreg_tuned`**: Optuna su train+val (grouped CV), refit `train_val`, predizione su test. TF-IDF: `FoldMatrixCache` per `(fold, preset features)` perché vectorizer e preset cambiano per trial. BGE-M3: **`GlobalEmbeddingCache`** — una encode sul pool `train∪val` sotto `cache/bge/<slug>/`, poi slice per fold; Optuna ottimizza solo LogReg (`C`, `class_weight`). BGE tronca a `max_seq_length` (default 8192); TF-IDF resta testo intero. Dipendenze BGE: gruppo uv `classic-embed` (`sentence-transformers`, `torch`); device opzionale `TESI_BGE_DEVICE`.
+- **`tfidf_logreg_tuned`**, **`bge_m3_logreg_tuned`**: Optuna su train+val (grouped CV), refit `train_val`, predizione su test. TF-IDF: `FoldMatrixCache` per `(fold, preset features)` perché vectorizer e preset cambiano per trial. BGE-M3: **`GlobalEmbeddingCache`** — una encode sul pool `train∪val` sotto `cache/bge/<slug>/`, poi slice per fold; Optuna ottimizza solo LogReg (`C`, `class_weight`). BGE tronca a `max_seq_length` (default 8192); TF-IDF resta testo intero. Dipendenze BGE: gruppo uv `classic-embed` (`sentence-transformers`, `torch`); device opzionale `BGE_DEVICE`.
 
 ### `artifacts/metrics.py` (import anche `metrics.py`)
 
@@ -375,7 +386,7 @@ Argparse sottile → `BaselineExperimentOrchestrator`: vedi [§5](#5-cli--comand
 | `holdout_s42_enriched_v1.yaml` | Stesso tipo di split; prompt `enriched_v1`, `manual_plus_prompt`. |
 | `smoke_sample150.yaml` | Dataset campione, classiche complete, `slm: []`, `limit: 50` per test Mac. |
 
-Path dataset nel YAML sono relativi a `TESI_DATA_DIR` (es. `data/df_sample_all.parquet`).
+Path dataset nel YAML sono relativi a `DATA_DIR` (es. `data/df_sample_all.parquet`).
 
 ---
 
@@ -453,9 +464,9 @@ Checklist:
 
 1. Clone repo; `uv sync --group sagemaker`
 2. `export HF_TOKEN=...` (Gemma gated)
-3. `export TESI_DATA_DIR=/home/sagemaker-user/data` (parquet completo o sync da S3)
-4. `export TESI_OUTPUT_DIR=/home/sagemaker-user/outputs` (disco Studio)
-5. Opzionale: `export TESI_S3_PREFIX=s3://.../tesi`
+3. `export DATA_DIR=/home/sagemaker-user/data` (parquet completo o sync da S3)
+4. `export OUTPUT_DIR=/home/sagemaker-user/outputs` (disco Studio)
+5. Opzionale: `export S3_PREFIX=s3://.../tesi`
 6. `uv run python -m slm_baseline.cli run --config configs/experiments/holdout_s42_minimal.yaml`
 7. Fine job: `cli compare` e `cli sync --all`
 
@@ -499,11 +510,11 @@ Stesso split (`splits.parquet`), stesso `build_messages` / `prompt_version`, ste
 
 | Problema | Causa / soluzione |
 |----------|-------------------|
-| `Dataset non trovato` | `TESI_DATA_DIR` errato o path YAML sbagliato; verifica `resolved_dataset_path` stampato in prepare. |
+| `Dataset non trovato` | `DATA_DIR` errato o path YAML sbagliato; con `source: s3` servono `s3fs` e URI valido (cache in `data_root/.s3_cache/`). |
 | `config_hash diverso` | Cartella esperimento già creata con altro YAML → nuovo `experiment_id` o `prepare --force`. |
 | `Manca run_config.json` | Esegui `prepare` prima di `classic`/`slm`. |
 | `Per split kfold serve --fold` | `run_baseline` con esperimento kfold richiede `--fold N` (il CLI lo passa automaticamente). |
-| `sync.s3_prefix vuoto` | Imposta `TESI_S3_PREFIX` o campo `sync` nel YAML risolto. |
+| `sync.s3_prefix vuoto` | Imposta `S3_PREFIX` o campo `sync` nel YAML risolto. |
 | Gemma non carica | `HF_TOKEN` + licenza accettata su Hugging Face. |
 | Confronti “a caso” tra esperimenti | Controlla `comparable_group` / `split_hash`: devono coincidere per confronto sullo stesso test. |
 | Import `vllm` fallisce in locale | Normale su Mac; usa solo `classic` o Studio con GPU. |

@@ -61,10 +61,10 @@ def test_parse_classic_method_entry() -> None:
 
 
 def test_holdout_s42_config_hash_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
-    path = ROOT / "configs/experiments/holdout_s42_minimal.yaml"
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
+    path = ROOT / "configs/experiments/holdout_42_minimal.yaml"
     merged = load_merged_experiment_dict(path)
     h = canonical_config_hash(merged)
     assert len(h) == 16
@@ -190,12 +190,12 @@ def test_tfidf_refit_accepts_optuna_class_weight_sentinel() -> None:
 
 
 def test_tfidf_tuned_yaml_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
-    path = ROOT / "configs/experiments/holdout_curated_v1__documentazione_medica_tfidf_tuned.yaml"
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
+    path = ROOT / "configs/experiments/holdout_42_minimal__documentazione_medica_tfidf_bge_tuned.yaml"
     cfg = ExperimentConfig.from_dict(load_merged_experiment_dict(path))
     assert cfg.training.enabled is False
-    assert len(cfg.runs.classic) == 1
-    assert cfg.runs.classic[0].method == "tfidf_logreg_tuned"
+    methods = [s.method for s in cfg.runs.classic]
+    assert "tfidf_logreg_tuned" in methods
     assert cfg.runs.slm == []

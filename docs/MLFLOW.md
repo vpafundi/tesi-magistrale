@@ -56,12 +56,12 @@ export DATABRICKS_TOKEN=$(uv run python -m slm_baseline.cli databricks-token)
 
 ### Abilitazione tracking
 
-Override senza edit YAML: `export TESI_TRACKING_ENABLED=1`
+Override senza edit YAML: `export TRACKING_ENABLED=1`
 
 ## 1. Test connessione (senza dati)
 
 ```bash
-export TESI_REPO_ROOT=$PWD TESI_DATA_DIR=$PWD/data TESI_OUTPUT_DIR=$PWD/outputs
+export REPO_ROOT=$PWD DATA_DIR=$PWD/data OUTPUT_DIR=$PWD/outputs
 
 uv run python -m slm_baseline.cli tracking-smoke \
   --config configs/experiments/mlflow_tracking.yaml
@@ -106,6 +106,8 @@ uv run python -m slm_baseline.cli classic --config configs/experiments/<tuo>.yam
 ```
 
 Ogni slug (`tfidf_logreg_tuned`, …) → **nested run** con `accuracy`, `macro_f1`, model card (se `log_artifacts: true`).
+
+Per metodi tuned con modello salvato: tag `model_s3_uri`, `model_local_path`, `embedding_revision` (BGE), `splits_hash`; parametri `best_*` da Optuna; artifact `model__<slug>.json` e `tuning__<slug>.json` (il joblib resta su S3 locale/sync).
 
 ## Campi YAML
 

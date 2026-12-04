@@ -40,9 +40,9 @@ def test_scope_filter_and_inherit_splits(tmp_path: Path, monkeypatch: pytest.Mon
     _tiny_parquet(parquet)
 
     out = tmp_path / "out"
-    monkeypatch.setenv("TESI_DATA_DIR", str(data_dir))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(out))
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("OUTPUT_DIR", str(out))
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
 
     master_dir = out / "experiments" / "master_scope"
     master_dir.mkdir(parents=True)

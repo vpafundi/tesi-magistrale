@@ -1,12 +1,11 @@
-# Master split sul parquet post-EDA (data/curated/curation_manifest.json).
-# Solo prepare; i figli scoped usano split.assignment_from.
-experiment_id: holdout_curated_v1
+# Master split sul corpus curated (stessi seed/frazioni di holdout_curated_v1).
+# Solo prepare; i figli macro usano split.assignment_from.
+experiment_id: holdout_42_minimal
 extends: ../base.yaml
 
 meta:
   description: >
-    Master split sul corpus curated post-EDA (~112k segmenti). Solo prepare;
-    nessuna valutazione né training.
+    Master split sul corpus curated post-EDA (serie holdout_42). Solo prepare; nessun training né SLM.
   sagemaker_instance_type: ml.m6i.xlarge
 
 dataset:
@@ -25,10 +24,9 @@ prompt:
 sequence:
   max_seq_len_mode: manual
   max_seq_len: 15360
-  tokenizers:
-    - Qwen/Qwen3-1.7B
 
 runs:
+  classic: []
   slm: []
 
 training:

@@ -13,6 +13,19 @@ class EmptyScopeMacroError(PipelineError):
     """Dopo il filtro macro non restano segmenti nel dataset."""
 
 
+class InsufficientClassSupportError(PipelineError):
+    """Almeno una ``sub_category`` ha meno esempi del minimo richiesto."""
+
+    def __init__(self, macro: str, min_count: int, violations: dict[str, int]) -> None:
+        parts = ", ".join(f"{k}={v}" for k, v in sorted(violations.items()))
+        super().__init__(
+            f"Macro {macro!r}: serve almeno {min_count} esempi per classe; insufficienti: {parts}"
+        )
+        self.macro = macro
+        self.min_count = min_count
+        self.violations = violations
+
+
 class MasterSplitsNotFoundError(PipelineError):
     """``split.assignment_from`` referenzia un esperimento senza ``splits.parquet``."""
 

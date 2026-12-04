@@ -16,7 +16,7 @@ from .context import PrepareStats
 from .exceptions import SyncConfigError
 from .factory import build_context
 from .stages.classic import ClassicEvaluatePipeline
-from .stages.compare_sync import ComparePipeline, SyncPipeline
+from .stages.compare_sync import ComparePipeline, SyncPipeline, write_sync_status
 from .stages.prepare import PreparePipeline, print_prepare_summary
 from .stages.train import run_train_stage
 from ..tracking.mlflow_bridge import MlflowExperimentTracker
@@ -80,6 +80,18 @@ class BaselineExperimentOrchestrator:
         self.logger.info("classic: start config=%s rerun=%s", config_path, rerun)
         ctx = build_context(config_path, rerun=rerun, logger=self.logger)
         self._classic.run(ctx)
+        if ctx.cfg.sync.auto and (ctx.cfg.sync.s3_prefix or "").strip():
+            pipe = SyncPipeline(logger=self.logger)
+            try:
+                dest = pipe.sync_one(ctx.exp_dir)
+                write_sync_status(ctx.exp_dir, ok=True, dest_uri=dest)
+                self.logger.info("classic: auto-sync ok %s", dest)
+            except Exception as exc:
+                write_sync_status(ctx.exp_dir, ok=False, error=str(exc))
+                self.logger.warning(
+                    "classic: auto-sync failed (artefatti in locale): %s",
+                    exc,
+                )
         self.logger.info("classic: done experiment_id=%s", ctx.cfg.experiment_id)
 
     def train(self, config_path: Path, *, rerun: bool = False, dry_run: bool = False) -> None:
@@ -134,7 +146,7 @@ class BaselineExperimentOrchestrator:
         Args:
             slug: Run slug shared by the macro-scoped experiments (e.g. model/mode/length).
             family_prefix: Directory prefix that groups the four macro experiment folders.
-            output_root: Base ``outputs`` directory; defaults to ``TESI_OUTPUT_DIR`` or repo ``outputs/``.
+            output_root: Base ``outputs`` directory; defaults to ``OUTPUT_DIR`` or repo ``outputs/``.
 
         Returns:
             Path to the written merge artifact.
@@ -143,7 +155,7 @@ class BaselineExperimentOrchestrator:
         from ..config.experiment import repo_root
         import os
 
-        root = output_root or Path(os.environ.get("TESI_OUTPUT_DIR", str(repo_root() / "outputs"))).resolve()
+        root = output_root or Path(os.environ.get("OUTPUT_DIR", str(repo_root() / "outputs"))).resolve()
         self.logger.info("compare_family: slug=%s prefix=%s", slug, family_prefix)
         out = write_family_merge(root, slug=slug, family_prefix=family_prefix)
         self.logger.info("compare_family: wrote %s", out)

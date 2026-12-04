@@ -18,9 +18,9 @@ def test_load_extends_and_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     child.write_text('experiment_id: t\nextends: base.yaml\na:\n  z: 2\n', encoding="utf-8")
 
     monkeypatch.setenv("MYVAR", "hello")
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
 
     d = load_merged_experiment_dict(child)
     assert d["experiment_id"] == "t"
@@ -30,58 +30,57 @@ def test_load_extends_and_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
 
 def test_macro_scoped_yaml_merges(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
-    path = ROOT / "configs/experiments/holdout_s42__denuncia.yaml"
-    if not path.is_file():
-        pytest.skip("macro yaml missing")
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
+    path = ROOT / "configs/experiments/holdout_42_minimal__denuncia_tfidf_bge_tuned.yaml"
     cfg = ExperimentConfig.from_dict(load_merged_experiment_dict(path))
     assert cfg.scope.macro_category == "denuncia"
-    assert cfg.split.assignment_from == "holdout_s42_minimal"
-    assert cfg.training.enabled is True
+    assert cfg.split.assignment_from == "holdout_42_minimal"
+    assert cfg.training.enabled is False
+    assert cfg.data_checks.min_per_class == 300
 
 
 @pytest.mark.parametrize(
     ("name", "packing"),
     [
-        ("holdout_curated_v1__documentazione_medica", True),
-        ("holdout_curated_v1__documentazione_medica_nopack", False),
-        ("holdout_curated_v1__documentazione_medica_enriched", False),
-        ("holdout_s42__denuncia", False),
+        ("archive/holdout_curated_v1__documentazione_medica", True),
+        ("archive/holdout_curated_v1__documentazione_medica_nopack", False),
+        ("archive/holdout_curated_v1__documentazione_medica_enriched", False),
+        ("archive/holdout_s42__denuncia", False),
     ],
 )
 def test_unsloth_packing_from_yaml(monkeypatch: pytest.MonkeyPatch, name: str, packing: bool) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
     path = ROOT / f"configs/experiments/{name}.yaml"
     cfg = ExperimentConfig.from_dict(load_merged_experiment_dict(path))
     assert cfg.training.unsloth.packing is packing
-    assert cfg.training.unsloth.max_seq_len == (None if name.startswith("holdout_s42") else 8192)
+    assert cfg.training.unsloth.max_seq_len == (None if "holdout_s42" in name else 8192)
 
 
 def test_experiment_meta_from_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
-    path = ROOT / "configs/experiments/holdout_curated_v1__documentazione_medica_tfidf_tuned.yaml"
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
+    path = ROOT / "configs/experiments/holdout_42_minimal__documentazione_medica_tfidf_bge_tuned.yaml"
     cfg = ExperimentConfig.from_dict(load_merged_experiment_dict(path))
-    assert "Optuna" in cfg.meta.description
-    assert cfg.meta.sagemaker_instance_type == "ml.c6i.4xlarge"
+    assert "BGE" in cfg.meta.description or "Classic" in cfg.meta.description
+    assert cfg.meta.sagemaker_instance_type == "ml.g5.4xlarge"
 
 
 def test_classic_runs_spec_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
-    path = ROOT / "configs/experiments/holdout_curated_v1__documentazione_medica_tfidf_tuned.yaml"
-    if not path.is_file():
-        pytest.skip("tfidf tuned yaml missing")
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
+    path = ROOT / "configs/experiments/holdout_42_minimal__documentazione_medica_tfidf_bge_tuned.yaml"
     cfg = ExperimentConfig.from_dict(load_merged_experiment_dict(path))
     assert cfg.training.enabled is False
-    assert cfg.runs.classic[0].method == "tfidf_logreg_tuned"
-    assert cfg.runs.classic[0].params["tuning"]["n_trials"] == 50
+    methods = [s.method for s in cfg.runs.classic]
+    assert "tfidf_logreg_tuned" in methods
+    tfidf = next(s for s in cfg.runs.classic if s.method == "tfidf_logreg_tuned")
+    assert tfidf.params["tuning"]["n_trials"] == 50
 
 
 def test_canonical_config_hash_stable() -> None:

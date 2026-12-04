@@ -99,6 +99,7 @@ def tune_and_predict(
     slug: str,
     logger: logging.Logger,
     rerun: bool = False,
+    repro_context: dict[str, Any] | None = None,
 ) -> ClassicTuningResult:
     """Run Optuna study, refit best config, predict on test."""
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -146,6 +147,9 @@ def tune_and_predict(
     folds = _build_folds(data, tuning)
     if hasattr(method, "prepare_pool"):
         method.prepare_pool(data, artifacts_dir, logger=logger)  # type: ignore[attr-defined]
+    if repro_context is not None and hasattr(method, "embedding_revision"):
+        repro_context["embedding_revision"] = method.embedding_revision  # type: ignore[attr-defined]
+        repro_context["normalize_embeddings"] = True
     logger.info(
         "tuning start method=%s strategy=%s folds=%s n_trials=%s pool_train=%s val=%s test=%s journal=%s",
         getattr(method, "name", type(method).__name__),
@@ -310,6 +314,8 @@ def tune_and_predict(
         seed=data.seed,
         params=best_params,
         extra={"best_params": best_params, "tuning": tuning_json},
+        repro_context=repro_context,
+        tuning_json=tuning_json,
     )
     logger.info("tuning: saved model %s meta=%s", joblib_path.name, meta_path.name)
 

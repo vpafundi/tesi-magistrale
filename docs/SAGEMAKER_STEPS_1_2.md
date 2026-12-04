@@ -10,10 +10,10 @@ uv sync --no-default-groups --group sagemaker
 uv sync --no-default-groups --group train --group sagemaker
 export VLLM_USE_FLASHINFER_SAMPLER=0   # Studio senza CUDA toolkit headers
 export HF_TOKEN=hf_...                   # Gemma / rate limit Hub
-export TESI_REPO_ROOT=$PWD
-export TESI_DATA_DIR=$PWD                # path YAML tipo data/df_sample_all.parquet
-export TESI_OUTPUT_DIR=$PWD/outputs
-export TESI_LOG_LEVEL=INFO    # oppure DEBUG per più dettaglio pipeline/SLM
+export REPO_ROOT=$PWD
+export DATA_DIR=$PWD                # path YAML tipo data/df_sample_all.parquet
+export OUTPUT_DIR=$PWD/outputs
+export LOG_LEVEL=INFO    # oppure DEBUG per più dettaglio pipeline/SLM
 ```
 
 Copia il parquet in `data/` (non è in git): legacy `data/df_sample_all.parquet` (YAML: `data/df_sample_all.parquet` è relativo a `data_root`) oppure **post-EDA** `data/curated/df_segments_curated_v1.parquet` (YAML: `curated/df_segments_curated_v1.parquet`).
@@ -69,7 +69,7 @@ Split master sul curated intero (~112k segmenti), poi due esperimenti scoped (mi
 tmux new -s tesi_curated_minimal
 
 cd /home/sagemaker-user/tesi-magistrale
-export TESI_REPO_ROOT=$PWD TESI_DATA_DIR=$PWD TESI_OUTPUT_DIR=$PWD/outputs
+export REPO_ROOT=$PWD DATA_DIR=$PWD OUTPUT_DIR=$PWD/outputs
 export VLLM_USE_FLASHINFER_SAMPLER=0
 
 # 1) Master (solo split + manifest) — una tantum, anche in tmux
@@ -98,7 +98,7 @@ Esperimento dedicato: `holdout_curated_v1__documentazione_medica_tfidf_tuned.yam
 ```bash
 tmux new -s tesi_tfidf_tuned
 cd /home/sagemaker-user/tesi-magistrale
-export TESI_REPO_ROOT=$PWD TESI_DATA_DIR=$PWD TESI_OUTPUT_DIR=$PWD/outputs
+export REPO_ROOT=$PWD DATA_DIR=$PWD OUTPUT_DIR=$PWD/outputs
 FIG=holdout_curated_v1__documentazione_medica_tfidf_tuned
 mkdir -p outputs/logs
 

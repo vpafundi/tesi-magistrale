@@ -163,6 +163,15 @@ class ClassicEvaluatePipeline:
                             ctx.logger.info("classic: backfill model_card %s", slug)
                     ctx.logger.info("classic: skip %s (metrics exist)", slug)
                     continue
+                repro_context = {
+                    "config_hash": manifest.get("config_hash"),
+                    "splits_hash": manifest.get("splits_hash"),
+                    "dataset_hash": manifest.get("dataset_hash"),
+                    "experiment_id": ctx.cfg.experiment_id,
+                    "text_column": ctx.cfg.dataset.text_column,
+                    "search_space": spec.params.get("search_space"),
+                    "s3_prefix": ctx.cfg.sync.s3_prefix,
+                }
                 result = self.registry.run(
                     spec,
                     eval_data,
@@ -171,6 +180,7 @@ class ClassicEvaluatePipeline:
                     slug=slug,
                     logger=ctx.logger,
                     rerun=ctx.rerun,
+                    repro_context=repro_context,
                 )
                 pred_df = test_df[["record_key", "document_id", "macro_category", "sub_category"]].copy()
                 pred_df["pred"] = result.pred.values

@@ -121,6 +121,8 @@ def git_commit(root: Path) -> str | None:
 @dataclass
 class DatasetConfig:
     path: str
+    source: str = "local"  # local | s3
+    s3_prefix: str = ""
     text_column: str = "ocr_surrogates"
     sample: dict[str, Any] = field(default_factory=lambda: {"n": None, "frac": None, "seed": 42})
 
@@ -128,6 +130,11 @@ class DatasetConfig:
 @dataclass
 class ScopeConfig:
     macro_category: str | None = None
+
+
+@dataclass
+class DataChecksConfig:
+    min_per_class: int | None = None
 
 
 @dataclass
@@ -225,6 +232,7 @@ class TrainingConfig:
 @dataclass
 class SyncConfig:
     s3_prefix: str = ""
+    auto: bool = False
 
 
 @dataclass
@@ -275,6 +283,7 @@ class ExperimentConfig:
     project_key: str = ""
     task: str = "classification"
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
+    data_checks: DataChecksConfig = field(default_factory=DataChecksConfig)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ExperimentConfig:
@@ -302,12 +311,21 @@ class ExperimentConfig:
             project_key=str(d.get("project_key") or ""),
             task=str(d.get("task") or "classification"),
             paths=PathsConfig(**d.get("paths", {})),
-            dataset=DatasetConfig(**d.get("dataset", {})),
+            dataset=DatasetConfig(
+                **{
+                    k: v
+                    for k, v in (d.get("dataset") or {}).items()
+                    if k in DatasetConfig.__dataclass_fields__
+                }
+            ),
             split=SplitConfig(**split_raw),
             prompt=PromptConfig(**d.get("prompt", {})),
             sequence=SequenceConfig(**d.get("sequence", {})),
             runs=RunsConfig(classic=classic_specs, **runs_kwargs),
-            sync=SyncConfig(**d.get("sync", {})),
+            sync=SyncConfig(**{k: v for k, v in (d.get("sync") or {}).items() if k in SyncConfig.__dataclass_fields__}),
+            data_checks=DataChecksConfig(
+                **{k: v for k, v in (d.get("data_checks") or {}).items() if k in DataChecksConfig.__dataclass_fields__}
+            ),
             scope=ScopeConfig(macro_category=macro),
             training=TrainingConfig(
                 enabled=bool(training_raw.get("enabled", False)),
@@ -338,9 +356,10 @@ class ExperimentConfig:
 
 
 def merged_dict_for_config_hash(merged: dict[str, Any]) -> dict[str, Any]:
-    """Esclude ``tracking`` dal hash (attivazione MLflow non invalida prepare)."""
+    """Esclude ``tracking``, ``data_checks`` e ``sync`` dal hash (solo operativi)."""
     out = dict(merged)
-    out.pop("tracking", None)
+    for key in ("tracking", "data_checks", "sync"):
+        out.pop(key, None)
     return out
 
 
@@ -348,10 +367,10 @@ def load_merged_experiment_dict(path: Path) -> dict[str, Any]:
     """Load YAML with extends, expand ${ENV}, fill default paths."""
     root = repo_root()
     env_defaults = {
-        "TESI_REPO_ROOT": str(root),
-        "TESI_OUTPUT_DIR": str(root / "outputs"),
-        "TESI_DATA_DIR": str(root / "data"),
-        "TESI_S3_PREFIX": "",
+        "REPO_ROOT": str(root),
+        "OUTPUT_DIR": str(root / "outputs"),
+        "DATA_DIR": str(root / "data"),
+        "S3_PREFIX": "",
         **os.environ,
     }
     raw = load_yaml_merged(path)
@@ -381,12 +400,30 @@ def experiment_output_dir_for_id(cfg: ExperimentConfig, experiment_id: str) -> P
 
 
 def resolved_dataset_path(cfg: ExperimentConfig) -> Path:
-    p = cfg.dataset.path
-    path = Path(p)
-    if path.is_absolute():
-        return path
-    dr = Path(cfg.paths.data_root)
-    return (dr / path).resolve()
+    """Percorso locale del parquet (scarica da S3 in cache se ``dataset.source: s3``)."""
+    source = (cfg.dataset.source or "local").strip().lower()
+    if source == "local":
+        p = cfg.dataset.path
+        path = Path(p)
+        if path.is_absolute():
+            return path
+        dr = Path(cfg.paths.data_root)
+        return (dr / path).resolve()
+    if source == "s3":
+        from ..data.dataset_source import materialize_dataset_from_s3, resolve_dataset_s3_uri
+
+        cache_dir = Path(cfg.paths.data_root) / ".s3_cache"
+        return materialize_dataset_from_s3(resolve_dataset_s3_uri(cfg), cache_dir)
+    raise ValueError(f"dataset.source sconosciuto: {source!r} (usa local o s3)")
+
+
+def resolved_dataset_remote_uri(cfg: ExperimentConfig) -> str | None:
+    """URI remota (S3) quando ``source: s3``, altrimenti ``None``."""
+    if (cfg.dataset.source or "local").strip().lower() != "s3":
+        return None
+    from ..data.dataset_source import resolve_dataset_s3_uri
+
+    return resolve_dataset_s3_uri(cfg)
 
 
 def build_manifest(
@@ -423,6 +460,8 @@ def build_manifest(
         "sagemaker_instance_type": cfg.meta.sagemaker_instance_type,
         "config_hash": config_hash,
         "dataset_path": str(dataset_path),
+        "dataset_source": (cfg.dataset.source or "local"),
+        "dataset_remote_uri": resolved_dataset_remote_uri(cfg),
         "dataset_sha256": dataset_hash,
         "splits_hash": splits_hash_value,
         "scope_macro": cfg.scope.macro_category,

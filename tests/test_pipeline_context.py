@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_build_context_from_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg_path = ROOT / "configs/experiments/smoke_sample150.yaml"
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(tmp_path / "out"))
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
 
     ctx = build_context(cfg_path)
     assert ctx.cfg.experiment_id == "smoke_sample150"

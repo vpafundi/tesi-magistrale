@@ -9,6 +9,7 @@ from slm_baseline.config.experiment import (
     ExperimentConfig,
     canonical_config_hash,
     load_merged_experiment_dict,
+    merged_dict_for_config_hash,
     resolved_dataset_path,
 )
 from slm_baseline.pipeline import BaselineExperimentOrchestrator
@@ -19,16 +20,16 @@ SMOKE = ROOT / "configs/experiments/smoke_sample150.yaml"
 
 def test_prepare_manifest_hashes_stable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out = tmp_path / "out"
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(out))
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT))
+    monkeypatch.setenv("OUTPUT_DIR", str(out))
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
 
     merged = load_merged_experiment_dict(SMOKE)
     ds_path = resolved_dataset_path(ExperimentConfig.from_dict(merged))
     if not ds_path.is_file():
         pytest.skip(f"sample parquet missing: {ds_path}")
 
-    expected_cfg_hash = canonical_config_hash(merged)
+    expected_cfg_hash = canonical_config_hash(merged_dict_for_config_hash(merged))
 
     orch = BaselineExperimentOrchestrator()
     orch.prepare(SMOKE, force=True)

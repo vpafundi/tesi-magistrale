@@ -78,8 +78,10 @@ def test_global_embedding_cache_pool_hit(tmp_path: Path) -> None:
         encode_fn=encode_fn,
     )
     t1.prepare_pool(data, tmp_path)
-    assert len(calls) == 1
+    assert len(calls) == 2
     assert calls[0] == len(train) + len(val)
+    assert calls[1] == len(test)
+    assert t1._encoder is None
 
     encode_fn2, calls2 = _mock_encode_factory()
     t2 = BgeM3LogRegTunable(
@@ -217,15 +219,14 @@ def test_bge_model_save_load_and_skip_optuna(tmp_path: Path) -> None:
 
 
 def test_bge_yaml_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESI_REPO_ROOT", str(ROOT))
-    monkeypatch.setenv("TESI_DATA_DIR", str(ROOT / "data"))
-    monkeypatch.setenv("TESI_OUTPUT_DIR", str(ROOT / "outputs"))
-    path = ROOT / "configs/experiments/holdout_curated_v1__documentazione_medica_bge_m3_tuned.yaml"
+    monkeypatch.setenv("REPO_ROOT", str(ROOT))
+    monkeypatch.setenv("DATA_DIR", str(ROOT / "data"))
+    monkeypatch.setenv("OUTPUT_DIR", str(ROOT / "outputs"))
+    path = ROOT / "configs/experiments/holdout_42_minimal__documentazione_medica_tfidf_bge_tuned.yaml"
     cfg = ExperimentConfig.from_dict(load_merged_experiment_dict(path))
     assert cfg.training.enabled is False
-    assert len(cfg.runs.classic) == 1
-    assert cfg.runs.classic[0].method == "bge_m3_logreg_tuned"
-    assert cfg.runs.classic[0].params["max_seq_length"] == 8192
+    bge = next(s for s in cfg.runs.classic if s.method == "bge_m3_logreg_tuned")
+    assert bge.params["max_seq_length"] == 8192
 
 
 def test_global_embedding_cache_roundtrip(tmp_path: Path) -> None:

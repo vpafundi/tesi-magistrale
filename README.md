@@ -44,14 +44,16 @@ Classificazione di segmenti di documenti assicurativi con Small Language Models 
 
 ## Esperimenti (YAML + CLI)
 
-Ogni esperimento è un file in `configs/experiments/` che **estende** `configs/base.yaml`. Variabili `${TESI_*}` nel YAML si leggono dall’ambiente (stesso repo su Mac e su SageMaker Studio).
+Ogni esperimento è un file in `configs/experiments/` che **estende** `configs/base.yaml`. Variabili `${REPO_ROOT}`, `${DATA_DIR}`, `${OUTPUT_DIR}`, … nel YAML si leggono dall’ambiente (stesso repo su Mac e su SageMaker Studio).
+
+**Lancio step-by-step (classic curated, env, S3):** [docs/LANCIO_ESPERIMENTI.md](docs/LANCIO_ESPERIMENTI.md).
 
 | Variabile | Ruolo |
 |---|---|
-| `TESI_REPO_ROOT` | Root del repo (default: calcolata dal package) |
-| `TESI_DATA_DIR` | Directory dati (default: `<repo>/data`) — path relativi nel YAML sono sotto questa cartella |
-| `TESI_OUTPUT_DIR` | Output (default: `<repo>/outputs`) — qui vive `experiments/<experiment_id>/` |
-| `TESI_S3_PREFIX` | Prefisso S3 per `cli sync` (es. `s3://bucket/tesi`), opzionale |
+| `REPO_ROOT` | Root del repo (default: calcolata dal package) |
+| `DATA_DIR` | Directory dati (default: `<repo>/data`) — path relativi nel YAML sono sotto questa cartella |
+| `OUTPUT_DIR` | Output (default: `<repo>/outputs`) — qui vive `experiments/<experiment_id>/` |
+| `S3_PREFIX` | Prefisso S3 per `cli sync` (es. `s3://bucket/tesi`), opzionale |
 
 Comandi tipici:
 
@@ -60,9 +62,9 @@ Comandi tipici:
 uv sync --group dev
 
 export HF_TOKEN=hf_...   # Gemma gated
-export TESI_DATA_DIR=/path/al/dataset    # oppure default
-export TESI_OUTPUT_DIR=/path/agli/outputs
-export TESI_S3_PREFIX=s3://mio-bucket/tesi   # solo se usi sync
+export DATA_DIR=/path/al/dataset    # oppure default
+export OUTPUT_DIR=/path/agli/outputs
+export S3_PREFIX=s3://mio-bucket/tesi   # solo se usi sync
 
 uv run python -m slm_baseline.cli prepare --config configs/experiments/holdout_s42_minimal.yaml
 uv run python -m slm_baseline.cli run --config configs/experiments/holdout_s42_minimal.yaml

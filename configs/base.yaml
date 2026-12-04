@@ -1,24 +1,25 @@
-# Shared defaults; override in configs/experiments/*.yaml
-# Paths use ${VAR} from environment or repo-relative fallbacks.
+# Scheletro condiviso; valorizzare in configs/experiments/*.yaml
+# I path usano ${VAR} da ambiente o fallback da repo_root() in experiment.py
 
 experiment_id: replace_me
 extends: null
 
-# Metadati (opzionali): finiscono in manifest.json dopo prepare
 meta:
   description: ""
   sagemaker_instance_type: ""
 
 paths:
-  root: ${TESI_REPO_ROOT}
-  output_root: ${TESI_OUTPUT_DIR}
-  data_root: ${TESI_DATA_DIR}
+  root: ${REPO_ROOT}
+  output_root: ${OUTPUT_DIR}
+  data_root: ${DATA_DIR}
 
 scope:
-  macro_category: null   # denuncia | documentazione_medica | documento_di_spesa | documento_di_spesa_medica
+  macro_category: null
 
 dataset:
-  path: data/df_sample_all.parquet
+  source: local   # local | s3  (s3: path s3://... oppure path relativo + s3_prefix / DATA_S3_PREFIX)
+  path: curated/df_segments_curated_v1.parquet
+  s3_prefix: ${DATA_S3_PREFIX}
   text_column: ocr_surrogates
   sample:
     n: null
@@ -26,12 +27,27 @@ dataset:
     seed: 42
 
 split:
-  strategy: holdout   # holdout | kfold
+  strategy: holdout
   seed: 42
   test_frac: 0.07
   val_frac: 0.05
-  k: 5               # kfold only
-  assignment_from: null   # experiment_id master (es. holdout_s42_minimal)
+  k: 5
+  assignment_from: null
+
+data_checks:
+  min_per_class: null
+
+prompt:
+  version: minimal
+
+sequence:
+  max_seq_len_mode: manual
+  max_seq_len: 15360
+  tokenizers:
+    - Qwen/Qwen3-1.7B
+  headroom: 0.2
+  multiple: 1024
+  token_sample_rows: null
 
 training:
   enabled: false
@@ -46,31 +62,15 @@ training:
     learning_rate: 2.0e-4
     max_seq_len: null
     early_stopping_patience: 2
+    packing: false
   sampling:
     enabled: false
     seed: 42
     max_altro: null
     min_non_altro: null
 
-prompt:
-  version: minimal   # minimal | enriched_v1
-
-sequence:
-  max_seq_len_mode: manual   # manual | manual_plus_prompt | computed
-  max_seq_len: 15360
-  tokenizers:
-    - Qwen/Qwen3-1.7B
-    - HuggingFaceTB/SmolLM3-3B
-    - google/gemma-3-4b-it
-  headroom: 0.2
-  multiple: 1024
-  token_sample_rows: null  # null = all rows for computed mode (can be slow)
-
 runs:
-  classic:
-    - majority
-    - random
-    - tfidf_logreg
+  classic: []
   slm: []
   eval_split: test
   limit: null
@@ -78,4 +78,14 @@ runs:
   gpu_mem: 0.85
 
 sync:
-  s3_prefix: ${TESI_S3_PREFIX}
+  s3_prefix: ${S3_PREFIX}
+  auto: false
+
+tracking:
+  enabled: false
+  environment: nonprod
+  log_artifacts: true
+  tags: {}
+  mlflow:
+    tracking_uri: ${MLFLOW_TRACKING_URI}
+    experiment_name: ${MLFLOW_EXPERIMENT_NAME}

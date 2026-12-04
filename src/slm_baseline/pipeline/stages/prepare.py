@@ -24,6 +24,7 @@ from ...pipeline.exceptions import (
     DatasetNotFoundError,
     EmptyScopeMacroError,
     ImmutableExperimentError,
+    InsufficientClassSupportError,
     MasterSplitsNotFoundError,
 )
 from ...prompt.core import prompt_footprint
@@ -100,6 +101,39 @@ class LoadAndCureDatasetStage:
             len(dropped),
             ds_path,
             ctx.cfg.scope.macro_category,
+        )
+
+
+class ValidateClassSupportStage:
+    """Blocca prepare se una sub_category ha meno esempi del minimo configurato."""
+
+    @property
+    def name(self) -> str:
+        return "validate_class_support"
+
+    def run(self, ctx: ExperimentContext) -> None:
+        assert ctx.segments is not None
+        macro = ctx.cfg.scope.macro_category
+        minimum = ctx.cfg.data_checks.min_per_class
+        if macro is None or minimum is None:
+            ctx.logger.info("validate_class_support: skip (no macro or min_per_class)")
+            return
+        counts = ctx.segments["sub_category"].value_counts().to_dict()
+        violations = {str(k): int(v) for k, v in counts.items() if int(v) < int(minimum)}
+        if violations:
+            ctx.logger.error(
+                "validate_class_support: macro=%s min=%s violations=%s",
+                macro,
+                minimum,
+                violations,
+            )
+            raise InsufficientClassSupportError(macro, int(minimum), violations)
+        ctx.logger.info(
+            "validate_class_support: ok macro=%s min=%s n_classes=%s n_rows=%s",
+            macro,
+            minimum,
+            len(counts),
+            len(ctx.segments),
         )
 
 
@@ -273,6 +307,7 @@ class PreparePipeline:
         self.stages = [
             GuardImmutabilityStage(),
             LoadAndCureDatasetStage(),
+            ValidateClassSupportStage(),
             AssignSplitStage(),
             ComputeSequenceBudgetStage(),
             PersistPrepareArtifactsStage(),

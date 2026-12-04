@@ -43,7 +43,11 @@ def save_tfidf_model(
     seed: int,
     params: dict[str, Any],
     extra: dict[str, Any] | None = None,
+    repro_context: dict[str, Any] | None = None,
+    tuning_json: dict[str, Any] | None = None,
 ) -> tuple[Path, Path]:
+    from .repro_meta import build_repro_meta
+
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     joblib_path = model_joblib_path(artifacts_dir, slug)
     meta_path = model_meta_path(artifacts_dir, slug)
@@ -56,6 +60,15 @@ def save_tfidf_model(
         "params": params,
         "sklearn_version": sklearn.__version__,
         "saved_at": datetime.now(timezone.utc).isoformat(),
+        "model_local_path": str(joblib_path.resolve()),
+        **build_repro_meta(
+            method=method,
+            slug=slug,
+            model=model,
+            params=params,
+            repro_context=repro_context,
+            tuning_json=tuning_json or (extra or {}).get("tuning"),
+        ),
         **(extra or {}),
     }
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -86,6 +99,11 @@ def load_tfidf_model(artifacts_dir: Path, slug: str) -> tuple[Any, dict[str, Any
 
 
 save_classic_model = save_tfidf_model
+
+
+def load_classic_predictor(artifacts_dir: Path, slug: str) -> tuple[Any, dict[str, Any]]:
+    """Carica ``model__<slug>.joblib`` e meta JSON per inferenza su nuovi dati."""
+    return load_classic_model(artifacts_dir, slug)
 
 
 def lora_adapter_ready(adapter_dir: Path) -> bool:

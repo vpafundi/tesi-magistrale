@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import logging
@@ -35,17 +36,28 @@ def _pool_fingerprint(
     *,
     macro_scope: str | None,
     embedding_model: str,
+    embedding_revision: str,
     max_seq_length: int,
 ) -> str:
     keys = "|".join(pool_df["record_key"].astype(str).tolist())
-    blob = f"{embedding_model}\n{max_seq_length}\n{macro_scope}\n{keys}"
+    blob = f"{embedding_model}@{embedding_revision}\n{max_seq_length}\n{macro_scope}\n{keys}"
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def resolve_hf_model_revision(model_id: str, revision: str | None) -> str:
+    """Risolve revisione HF (branch/tag/sha); default main."""
+    from huggingface_hub import model_info
+
+    info = model_info(model_id, revision=revision)
+    sha = getattr(info, "sha", None) or revision or "main"
+    return str(sha)
 
 
 @dataclass
 class BgeM3LogRegModel:
     clf: LogisticRegression
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_revision: str = "main"
     max_seq_length: int = DEFAULT_MAX_SEQ_LENGTH
     encode_batch_size: int = DEFAULT_ENCODE_BATCH_SIZE
 
@@ -132,6 +144,7 @@ class BgeM3LogRegTunable:
         cache_dir: Path | None = None,
         logger: logging.Logger | None = None,
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+        embedding_revision: str | None = None,
         max_seq_length: int = DEFAULT_MAX_SEQ_LENGTH,
         encode_batch_size: int = DEFAULT_ENCODE_BATCH_SIZE,
         encode_fn: Callable[[list[str]], np.ndarray] | None = None,
@@ -139,6 +152,8 @@ class BgeM3LogRegTunable:
         self.macro_scope = macro_scope
         self.seed = seed
         self.embedding_model = embedding_model
+        self._embedding_revision_requested = embedding_revision
+        self._embedding_revision: str | None = None
         self.max_seq_length = max_seq_length
         self.encode_batch_size = encode_batch_size
         self._cache = GlobalEmbeddingCache(cache_dir, logger=logger)
@@ -173,7 +188,7 @@ class BgeM3LogRegTunable:
         return params
 
     def _resolve_device(self) -> str:
-        forced = os.environ.get("TESI_BGE_DEVICE", "").strip()
+        forced = os.environ.get("BGE_DEVICE", "").strip()
         if forced:
             return forced
         try:
@@ -187,14 +202,47 @@ class BgeM3LogRegTunable:
             pass
         return "cpu"
 
+    @property
+    def embedding_revision(self) -> str:
+        if self._embedding_revision is None:
+            if self._encode_fn is not None:
+                self._embedding_revision = "mock"
+            else:
+                self._embedding_revision = resolve_hf_model_revision(
+                    self.embedding_model,
+                    self._embedding_revision_requested,
+                )
+        return self._embedding_revision
+
+    def _release_encoder(self) -> None:
+        if self._encoder is None and self._encode_fn is not None:
+            return
+        self._encoder = None
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                self.logger.info("bge: released GPU encoder cache")
+        except ImportError:
+            pass
+
     def _get_encoder(self) -> Any:
         if self._encoder is not None:
             return self._encoder
         from sentence_transformers import SentenceTransformer
 
         device = self._resolve_device()
-        self.logger.info("bge load model=%s device=%s max_seq_length=%s", self.embedding_model, device, self.max_seq_length)
-        model = SentenceTransformer(self.embedding_model, device=device)
+        rev = self.embedding_revision
+        self.logger.info(
+            "bge load model=%s revision=%s device=%s max_seq_length=%s",
+            self.embedding_model,
+            rev[:12],
+            device,
+            self.max_seq_length,
+        )
+        model = SentenceTransformer(self.embedding_model, device=device, revision=rev)
         model.max_seq_length = int(self.max_seq_length)
         self._encoder = model
         return model
@@ -257,26 +305,30 @@ class BgeM3LogRegTunable:
             pool,
             macro_scope=self.macro_scope,
             embedding_model=self.embedding_model,
+            embedding_revision=self.embedding_revision,
             max_seq_length=self.max_seq_length,
         )
         cached = self._cache.load_pool(fingerprint)
         if cached is not None and len(cached) == len(pool):
             self._pool_embeddings = cached
-            return
-        texts = tfidf_docs(pool, self.macro_scope).astype(str).tolist()
-        self._write_length_audit(texts)
-        embeddings = self._encode_texts(texts)
-        self._pool_embeddings = embeddings
-        self._cache.save_pool(
-            embeddings,
-            fingerprint,
-            {
-                "embedding_model": self.embedding_model,
-                "max_seq_length": self.max_seq_length,
-                "macro_scope": self.macro_scope,
-                "n_rows": len(pool),
-            },
-        )
+        else:
+            texts = tfidf_docs(pool, self.macro_scope).astype(str).tolist()
+            self._write_length_audit(texts)
+            embeddings = self._encode_texts(texts)
+            self._pool_embeddings = embeddings
+            self._cache.save_pool(
+                embeddings,
+                fingerprint,
+                {
+                    "embedding_model": self.embedding_model,
+                    "embedding_revision": self.embedding_revision,
+                    "max_seq_length": self.max_seq_length,
+                    "macro_scope": self.macro_scope,
+                    "n_rows": len(pool),
+                },
+            )
+        self._ensure_test_embeddings(data.test_df)
+        self._release_encoder()
 
     def _ensure_test_embeddings(self, test_df: pd.DataFrame) -> np.ndarray:
         if self._test_embeddings is not None and len(self._test_record_keys) == len(test_df):
@@ -288,6 +340,7 @@ class BgeM3LogRegTunable:
             test_df,
             macro_scope=self.macro_scope,
             embedding_model=self.embedding_model,
+            embedding_revision=self.embedding_revision,
             max_seq_length=self.max_seq_length,
         )
         cached = self._cache.load_test(fingerprint)
@@ -302,6 +355,7 @@ class BgeM3LogRegTunable:
             fingerprint,
             {
                 "embedding_model": self.embedding_model,
+                "embedding_revision": self.embedding_revision,
                 "max_seq_length": self.max_seq_length,
                 "macro_scope": self.macro_scope,
                 "n_rows": len(test_df),
@@ -339,6 +393,7 @@ class BgeM3LogRegTunable:
         return BgeM3LogRegModel(
             clf=clf,
             embedding_model=self.embedding_model,
+            embedding_revision=self.embedding_revision,
             max_seq_length=self.max_seq_length,
             encode_batch_size=self.encode_batch_size,
         )
@@ -360,6 +415,7 @@ class BgeM3LogRegTunable:
         model = BgeM3LogRegModel(
             clf=clf,
             embedding_model=self.embedding_model,
+            embedding_revision=self.embedding_revision,
             max_seq_length=self.max_seq_length,
             encode_batch_size=self.encode_batch_size,
         )
